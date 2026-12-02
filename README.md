@@ -5,7 +5,7 @@ Lightweight AI platform for Ubuntu Server and limited hardware.
 ## Goals
 
 - Company policy assistant for Mattermost.
-- Permission-aware MCP server for reading Odoo data.
+- Permission-aware MCP server for reading / editing Odoo data.
 - RAG for internal documents.
 - CMS content drafts that require user approval.
 
