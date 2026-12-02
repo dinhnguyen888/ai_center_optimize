@@ -1,7 +1,7 @@
 # Architecture
 
 ```text
-Mattermost -> bot -> local LLM -> RAG or Odoo MCP -> response
+Telegram -> bot -> local LLM -> RAG or Odoo MCP -> response
 ```
 
 The LLM only classifies intent, selects tools, and explains results. Odoo is

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stage 01 — Benchmark trên server</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.6 system-ui, sans-serif; color: #17212b; background: #f3f6f8; }
+    body { max-width: 960px; margin: 40px auto; padding: 0 20px; }
+    main { background: white; padding: 32px; border: 1px solid #dce3e8; border-radius: 12px; }
+    h1, h2 { line-height: 1.25; } h1 { margin-top: 0; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 24px; }
+    th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid #e4e9ed; }
+    th { background: #f7f9fa; }
+    .note { padding: 12px 16px; background: #fff7e6; border-left: 4px solid #d89000; }
+    .ok { padding: 12px 16px; background: #eef7f1; border-left: 4px solid #368553; }
+    code { background: #f1f3f5; padding: 1px 4px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Stage 01 — Benchmark trên server</h1>
+  <p><strong>Ngày:</strong> 02/12/2026 · <strong>Máy:</strong> Intel Pentium N3710 · <strong>Phạm vi:</strong> đo baseline và thử inference cục bộ qua Ollama đã có sẵn.</p>
+
+  <h2>Phần cứng và môi trường</h2>
+  <table>
+    <tbody>
+      <tr><th>CPU</th><td>4 lõi, x86_64; hỗ trợ đến SSE4.2, không có AVX/AVX2 trong flags.</td></tr>
+      <tr><th>RAM Linux nhìn thấy</th><td>3.2 GiB; trước benchmark có khoảng 2.7 GiB khả dụng.</td></tr>
+      <tr><th>Swap</th><td>3.7 GiB. Trước đo dùng khoảng 2.7 MiB; sau khi dỡ Q4 dùng 6.4 MiB.</td></tr>
+      <tr><th>Đĩa</th><td>Root 54 GiB, còn khoảng 40 GiB.</td></tr>
+      <tr><th>Runtime có sẵn</th><td>Ollama 0.40.19 đang chạy như systemd service. Không cài runtime mới.</td></tr>
+      <tr><th>Model có sẵn</th><td><code>qwen3.5:0.8b</code>, 1.32 GB trên đĩa, 752M tham số, quantization Q8_0.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>So sánh model trên cùng câu hỏi tài liệu</h2>
+  <p>Mình dùng một đoạn quy định giả lập giống nhau cho từng model: gửi yêu cầu nghỉ trước 2 ngày làm việc, trưởng nhóm phê duyệt; trường hợp khẩn cấp có quy trình cập nhật riêng. Mỗi model chạy cold, context 2,048 token, tối đa 2 CPU thread. Đây là một phép thử gọn, không thay cho bộ đánh giá trên tài liệu thật.</p>
+  <table>
+    <thead><tr><th>Model</th><th>Dung lượng Ollama</th><th>Tổng thời gian</th><th>Tốc độ sinh</th><th>RAM khả dụng thấp nhất</th><th>Đọc đúng đoạn trích?</th></tr></thead>
+    <tbody>
+      <tr><td><code>qwen3:0.6b</code></td><td>523 MB</td><td>45.4 giây</td><td>2.86 tok/s</td><td>1,916 MiB</td><td>Giữ được hạn 2 ngày; lẫn quy trình khẩn cấp vào trường hợp thường và bỏ sót trưởng nhóm duyệt.</td></tr>
+      <tr><td><code>gemma3:1b</code></td><td>806 MB</td><td>110.5 giây</td><td>1.16 tok/s</td><td>1,835 MiB</td><td>Giữ được hạn và người duyệt; phần cập nhật trong ngày vẫn diễn đạt thiếu điều kiện.</td></tr>
+      <tr><td><code>gemma3:270m</code></td><td>291 MB</td><td>8.9 giây</td><td>8.29 tok/s</td><td>2,388 MiB</td><td>Không trả lời, chỉ lặp lại câu hỏi.</td></tr>
+      <tr><td><code>qwen2.5:0.5b</code></td><td>398 MB</td><td>96.2 giây</td><td>2.13 tok/s</td><td>2,259 MiB</td><td>Tạo thêm các bước không có trong tài liệu và bỏ sót người duyệt.</td></tr>
+      <tr><td><code>qwen3.5:0.8b</code> Q8_0</td><td>1.32 GB</td><td>49.1 giây</td><td>1.72 tok/s</td><td>1,211 MiB</td><td>Không nêu trưởng nhóm duyệt; lẫn điều kiện khẩn cấp.</td></tr>
+    </tbody>
+  </table>
+  <p><code>qwen3.5:0.8b</code> Q4_0 trước đó đạt 3.54 tok/s trong prompt giải thích RAG ngắn, nhưng câu trả lời bị sai và lặp ý. Vì prompt khác, không gộp số này vào bảng so sánh cùng câu hỏi.</p>
+
+  <h2>Cách đo</h2>
+  <p>Gọi API loopback <code>127.0.0.1:11434</code>, model context 2,048 token, tối đa 2 luồng CPU và 1 request tại một thời điểm. Hai lượt đầu dùng câu hỏi giải thích RAG; lượt so sánh quant dùng cùng prompt ngắn, tắt reasoning và giới hạn đầu ra. Model được dỡ khỏi RAM giữa các lượt. Đo một lượt mỗi cấu hình nên con số dùng để sàng lọc, chưa phải benchmark ổn định nhiều vòng.</p>
+
+  <h2>Kết quả inference</h2>
+  <table>
+    <thead><tr><th>Cấu hình</th><th>Nạp model</th><th>Sinh token</th><th>Tốc độ</th><th>Tổng thời gian</th><th>Kết quả</th></tr></thead>
+    <tbody>
+      <tr><td>Q8_0, prompt giải thích RAG, reasoning mặc định, giới hạn 96</td><td>9.4 giây</td><td>96 token / 49.4 giây</td><td>1.94 tok/s</td><td>63.9 giây</td><td>Không có phần văn bản trả lời trước khi chạm giới hạn token.</td></tr>
+      <tr><td>Q8_0, cùng câu hỏi, tắt reasoning, giới hạn 96</td><td>Model đã nóng</td><td>96 token / 62.8 giây</td><td>1.53 tok/s</td><td>86.8 giây</td><td>Có nội dung nhưng bị cắt giữa câu; câu trả lời có lỗi diễn giải.</td></tr>
+      <tr><td>Q8_0, hỏi định nghĩa một câu, tắt reasoning, giới hạn 64</td><td>9.6 giây</td><td>40 token / 23.5 giây</td><td>1.70 tok/s</td><td>39.9 giây</td><td>Câu trả lời tiếng Việt ngắn, đúng trọng tâm ở lượt thử này.</td></tr>
+      <tr><td>Q4_0, cùng prompt ngắn, tắt reasoning, giới hạn 64</td><td>5.0 giây</td><td>37 token / 10.5 giây</td><td>3.54 tok/s</td><td>20.2 giây</td><td>Nhanh hơn, nhưng câu trả lời lặp ý và sai nội dung.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Bộ nhớ và nhiệt độ</h2>
+  <ul>
+    <li>Ollama service dùng khoảng 0.92 GiB cgroup khi model đã dỡ. Trong lượt Q8 có sampling, cgroup đạt đỉnh 2,542 MiB.</li>
+    <li>Ở lượt Q8 warm, RAM khả dụng dao động từ 1,151 xuống 1,132 MiB; swap không tăng trong chính khoảng lấy mẫu đó. Sau khi dỡ model, RAM khả dụng trở lại khoảng 2.7 GiB.</li>
+    <li>Q4 làm RAM khả dụng giảm 525 MiB trong lượt đo; swap tăng khoảng 177 MiB trong cùng lượt. Sau khi dỡ model, swap dùng trở về 6.4 MiB.</li>
+    <li>Nhiệt độ cao nhất đọc được sau benchmark là 58°C. Không ghi nhận OOM; Ollama vẫn active.</li>
+  </ul>
+
+  <h2>Nhận định</h2>
+  <p>Gemma 3 1B giữ được nhiều dữ kiện nhất trong lượt cùng prompt, nhưng mất gần 2 phút. Qwen3 0.6B nhanh hơn và dùng ít dung lượng model, song vẫn bỏ sót người duyệt. Gemma 3 270M nhanh nhất nhưng không trả lời. Chưa model nào vừa đủ chính xác vừa đủ nhanh để chọn làm production cho trợ lý Telegram.</p>
+  <p>Nếu buộc phải tiếp tục thử nghiệm offline, Qwen3 0.6B là ứng viên cân bằng nhất về dung lượng và tốc độ trong nhóm có trả lời; chưa nên bật cho người dùng cuối. Cần đánh giá trên tập câu hỏi từ tài liệu nội bộ, chấm đủ các dữ kiện bắt buộc và yêu cầu trích nguồn. Nếu không đạt, máy này nên làm Telegram bot + truy xuất đoạn văn bản trực tiếp, còn phần sinh câu trả lời chuyển sang server mạnh hơn hoặc API phù hợp.</p>
+
+  <h2>Dọn dẹp và thay đổi</h2>
+  <p>Các model thử thêm (<code>qwen3:0.6b</code>, <code>gemma3:1b</code>, <code>gemma3:270m</code>, <code>qwen2.5:0.5b</code>) đã xóa sau benchmark. Model Q4 được tải tạm từ Hugging Face, kiểm tra SHA-256 <code>57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf</code>, nhập vào Ollama để đo rồi xóa. Server hiện chỉ còn model có trước <code>qwen3.5:0.8b</code>, không có model nào đang nằm trong RAM; dịch vụ Ollama vẫn chạy như trước. RAM khả dụng khoảng 2.7 GiB, swap dùng khoảng 14 MiB. Không cài package hệ thống, không dùng Docker và không tải dữ liệu nội bộ.</p>
+  <p>Đã cập nhật sơ đồ kiến trúc dự án sang Telegram theo yêu cầu.</p>
+
+  <p><strong>Nguồn tham khảo:</strong> <a href="https://ollama.com/library/qwen3">Qwen3 tags</a> · <a href="https://ollama.com/library/gemma3">Gemma 3 tags</a> · <a href="https://ollama.com/library/qwen2.5">Qwen2.5 tags and language support</a> · <a href="https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF">ggml-org Qwen3.5-0.8B GGUF</a> · <a href="https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/blob/main/Qwen3.5-0.8B-Q4_0.gguf">Q4_0 file and checksum</a>.</p>
+  <p class="note"><strong>Giới hạn:</strong> benchmark ngắn, mỗi cấu hình một lượt; chưa đo RAG, Telegram, concurrency, thời gian chạy dài hoặc chất lượng trên tài liệu chính sách. Kết quả có thể dao động theo tải nền, nhiệt độ và model/template.</p>
+  <p class="ok"><strong>Trạng thái Stage 1:</strong> hoàn tất đo baseline, thử nhiều model nhỏ và dọn các model thử. Chưa triển khai service ứng dụng lên server.</p>
+</main>
+</body>
+</html>

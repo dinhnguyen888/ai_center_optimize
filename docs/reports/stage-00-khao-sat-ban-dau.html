@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stage 00 — Khảo sát ban đầu</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.6 system-ui, sans-serif; color: #17212b; background: #f3f6f8; }
+    body { max-width: 900px; margin: 40px auto; padding: 0 20px; }
+    main { background: white; padding: 32px; border: 1px solid #dce3e8; border-radius: 12px; }
+    h1, h2 { line-height: 1.25; } h1 { margin-top: 0; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 24px; }
+    th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid #e4e9ed; }
+    th { width: 30%; }
+    .note { padding: 12px 16px; background: #eef6ff; border-left: 4px solid #2878bd; }
+    code { background: #f1f3f5; padding: 1px 4px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Stage 00 — Khảo sát ban đầu</h1>
+  <p><strong>Ngày:</strong> 02/12/2026 · <strong>Phạm vi:</strong> đọc mã nguồn, tài liệu và lấy thông tin phần cứng server ở chế độ chỉ đọc.</p>
+
+  <h2>Dự án hiện có</h2>
+  <p>Repo hiện là bộ khung Python cho một trợ lý chính sách công ty, dự kiến nối Mattermost/Telegram, RAG và MCP cho Odoo. Chưa có logic dịch vụ: <code>services/</code> mới có <code>__init__.py</code>, trong khi unit systemd gọi <code>python -m services</code>. Danh sách phụ thuộc đang để trống. Script cài đặt hiện gọi apt và nâng pip, nên cần chỉnh trước khi dùng trên máy RAM thấp.</p>
+  <p>Tại thời điểm khảo sát, README ghi Telegram còn sơ đồ kiến trúc ghi Mattermost. Người dùng đã xác nhận Telegram là kênh đích; sơ đồ kiến trúc được cập nhật trong Stage 1.</p>
+
+  <h2>Server đã khảo sát</h2>
+  <table>
+    <tbody>
+      <tr><th>CPU</th><td>Intel Pentium N3710, 4 lõi, x86_64, 1.60 GHz danh định; báo cáo không có AVX.</td></tr>
+      <tr><th>Bộ nhớ</th><td>RAM tổng 3.2 GiB nhìn thấy từ Linux; lúc đo dùng 577 MiB, khả dụng 2.7 GiB. Swap 3.7 GiB, mới dùng 2.7 MiB.</td></tr>
+      <tr><th>Lưu trữ</th><td>Root ext4 54 GiB, còn 40 GiB; thiết bị đĩa khoảng 112 GiB.</td></tr>
+      <tr><th>Hệ điều hành</th><td>Ubuntu 26.04.1, kernel 7.0.0-44-generic; Python 3.14.4.</td></tr>
+      <tr><th>Tải máy lúc đo</th><td>Load average 0.09 / 0.05 / 0.01; uptime hơn 3 ngày.</td></tr>
+    </tbody>
+  </table>
+  <p>Số liệu RAM, đĩa và tải là ảnh chụp tại thời điểm khảo sát, có thể đổi theo thời gian. Máy đích được mô tả là 4 GB RAM và SSD 128 GB; số liệu hệ điều hành nhìn thấy thấp hơn, nên benchmark phải ghi cả giới hạn thực tế này.</p>
+
+  <h2>Repo Uno-QClaw</h2>
+  <p>Uno-QClaw chạy trên Arduino Uno Q với CPU ARM Cortex-A53 và 4 GB RAM, dùng model Qwen3.5 0.8B Q4_0 khoảng 490 MB qua llama.cpp/yzma. Báo cáo benchmark trong repo ghi một lượt cold mất 11 phút 49.6 giây; bộ cờ tối ưu được thử làm lượt cold chậm hơn 53 giây. Đây là bằng chứng đáng tham khảo về cách giảm dung lượng và đo tải, nhưng kết quả không dự đoán trực tiếp được hiệu năng Pentium x86. Model nhỏ vẫn cần benchmark trên chính server trước khi chọn.
+  <p>Tham khảo: <a href="https://github.com/laurenvil/Uno-QClaw">Uno-QClaw README</a> · <a href="https://github.com/laurenvil/Uno-QClaw/blob/main/docs/QClaw/v2/benchmarks/run7/yzma-optimized-benchmark.md">benchmark Run 7</a>.</p>
+
+  <h2>Nhận định và việc cần làm</h2>
+  <ul>
+    <li>Không cài Docker. Ưu tiên Python venv, systemd khi dịch vụ đã ổn định; tránh nâng pip hoặc cài gói hệ thống nếu chưa cần.</li>
+    <li>Đo baseline trước, rồi thử một model quantized nhỏ với giới hạn luồng CPU, context và số request đồng thời. Theo dõi RAM đỉnh, swap, tốc độ sinh token và thời gian phản hồi.</li>
+    <li>Giữ model và dữ liệu RAG tách khỏi repo; không tải model trước khi thống nhất benchmark và dung lượng lưu trữ.</li>
+    <li>Chốt kênh chat của MVP và tiêu chí chấp nhận trước khi triển khai tính năng.</li>
+  </ul>
+  <p class="note"><strong>Trạng thái:</strong> chưa cài package, chưa tải model, chưa sửa cấu hình hay khởi chạy dịch vụ trên server. Các bước tiếp theo sẽ có một báo cáo HTML riêng sau khi hoàn thành từng stage.</p>
+</main>
+</body>
+</html>
