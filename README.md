@@ -4,7 +4,7 @@ Lightweight AI platform for Ubuntu Server and limited hardware.
 
 ## Goals
 
-- Company policy assistant for Mattermost.
+- Company policy assistant for Telegram.
 - Permission-aware MCP server for reading / editing Odoo data.
 - RAG for internal documents.
 - CMS content drafts that require user approval.
