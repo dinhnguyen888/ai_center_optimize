@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stage 02 — Đánh giá huấn luyện TinyLLM</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.6 system-ui, sans-serif; color: #17212b; background: #f3f6f8; }
+    body { max-width: 960px; margin: 40px auto; padding: 0 20px; }
+    main { background: white; padding: 32px; border: 1px solid #dce3e8; border-radius: 12px; }
+    h1, h2 { line-height: 1.25; } h1 { margin-top: 0; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 24px; }
+    th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid #e4e9ed; }
+    th { background: #f7f9fa; }
+    .note { padding: 12px 16px; background: #fff7e6; border-left: 4px solid #d89000; }
+    .ok { padding: 12px 16px; background: #eef7f1; border-left: 4px solid #368553; }
+    code { background: #f1f3f5; padding: 1px 4px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Stage 02 — Đánh giá huấn luyện TinyLLM</h1>
+  <p><strong>Ngày:</strong> 04/12/2026 · <strong>Nhánh:</strong> <code>research/core_llm</code> · <strong>Phạm vi:</strong> đối chiếu cấu hình Fedora hiện tại, mã TinyLLM và máy đích N3710 4 GB RAM.</p>
+
+  <h2>Phần cứng đã kiểm tra</h2>
+  <table>
+    <tbody>
+      <tr><th>Máy phát triển</th><td>MSI Bravo 15, Fedora 44, AMD Ryzen 5 7535HS, 6 lõi / 12 luồng.</td></tr>
+      <tr><th>RAM</th><td>14 GiB khả dụng theo hệ điều hành; swap 8 GiB.</td></tr>
+      <tr><th>GPU rời</th><td>AMD PCI ID <code>1002:743f</code>, Navi 24 thuộc nhóm Radeon RX 6400/6500M; VRAM khoảng 4 GiB.</td></tr>
+      <tr><th>GPU tích hợp</th><td>Radeon 660M, bộ nhớ đồ họa dùng chung; Linux báo 512 MiB VRAM riêng.</td></tr>
+      <tr><th>Máy đích</th><td>Intel Pentium N3710, RAM 4 GB. Báo cáo Stage 1 ghi Linux nhìn thấy 3.2 GiB.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Tương thích với TinyLLM</h2>
+  <p>Mục tiêu theo yêu cầu là giữ TinyLLM làm framework và chỉnh để chạy trên Bravo 15, không thay framework. README dùng <code>train_gpt2cu</code> từ <code>llm.c</code>, tức đường CUDA; script fine-tuning cũng gọi <code>torch.cuda</code> và BitsAndBytes. Muốn dùng GPU AMD cần port phần train C/CUDA sang HIP/ROCm và sửa phần fine-tuning. Fedora 44 và GPU Navi 24 hiện không nằm trong ma trận hỗ trợ ROCm chính thức mình kiểm tra được, nên port này là thử nghiệm không được hãng bảo đảm.</p>
+
+  <h2>Model đề xuất cho phép thử</h2>
+  <table>
+    <thead><tr><th>Hạng mục</th><th>Lựa chọn</th><th>Lý do và giới hạn</th></tr></thead>
+    <tbody>
+      <tr><td>Kiến trúc</td><td>GPT-2 cỡ 30M tham số, cấu hình nhỏ nhất trong paper TinyLLM.</td><td>Phù hợp để học luồng pre-training và thử xuất GGUF cho máy ít RAM. Không kỳ vọng chất lượng chatbot tiếng Việt tốt.</td></tr>
+      <tr><td>Pre-training</td><td>Chạy TinyLLM trên GPU AMD sau khi port CUDA sang HIP/ROCm.</td><td>Trước tiên cần benchmark một lượt train nhỏ trên chính card. Không dùng mặc định FineWeb 10B tokens cho lượt đầu.</td></tr>
+      <tr><td>Fine-tuning</td><td>Dùng bộ ví dụ gọn, có train/validation/test, theo một tác vụ hẹp.</td><td>Với trợ lý Odoo, phù hợp nhất để thử phân loại ý định hoặc định dạng phản hồi. Nội dung quy định thay đổi nên tra qua RAG, không nhồi vào trọng số model.</td></tr>
+      <tr><td>Inference</td><td>Xuất GGUF, lượng tử hóa rồi đo trên N3710.</td><td>30M tham số nhẹ hơn nhóm 0.5–1B đã benchmark, nhưng cần đo tốc độ và chất lượng thực tế trước khi dùng.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Quyết định kỹ thuật</h2>
+  <p>Dùng TinyLLM như một thí nghiệm học model nhỏ: pre-train GPT-2 30M trên Bravo 15 sau khi port framework sang GPU AMD, rồi fine-tune cho một tác vụ hẹp. Model xuất ra sẽ được đo trên N3710. Đây là lựa chọn thử nghiệm, chưa phải model được đề xuất đưa vào trợ lý Odoo.</p>
+  <p>Chưa chạy training vì nhánh <code>research/core_llm</code> không có corpus pre-training tiếng Việt hoặc bộ ví dụ fine-tuning đã được duyệt. Cần chốt nguồn dữ liệu và mục tiêu đầu ra trước khi bắt đầu. Nếu dùng tài liệu công ty trên máy cá nhân, cần ẩn danh nội dung nhạy cảm.</p>
+
+  <p><strong>Nguồn:</strong> <a href="https://github.com/weiserlab/TinyLLM">TinyLLM repository</a> · <a href="https://tinyllm.org/tinyllm.pdf">TinyLLM paper</a> · <a href="https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/compatibility.html">AMD ROCm compatibility</a>.</p>
+  <p class="note"><strong>Giới hạn:</strong> GPU được xác định từ PCI ID Linux là Navi 24 với 4 GiB VRAM; chưa xác nhận SKU qua VBIOS. TinyLLM chưa được port hoặc chạy thử trên Fedora; chưa có số đo tốc độ để ước tính thời gian train đáng tin cậy.</p>
+  <p class="ok"><strong>Trạng thái Stage 2:</strong> cấu hình máy và hướng port TinyLLM sang AMD đã được ghi nhận; model thử là GPT-2 30M. Chưa có benchmark, corpus hay kết quả pre-training/fine-tuning.</p>
+</main>
+</body>
+</html>
