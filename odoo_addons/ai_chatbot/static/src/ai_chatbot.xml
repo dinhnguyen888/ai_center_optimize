@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="ai_chatbot.Open"><span class="text-muted p-3">Opening OdooBot…</span></t>
+    <t t-name="ai_chatbot.Thread" t-inherit="mail.Thread" t-inherit-mode="extension">
+        <xpath expr="//*[@t-ref='messages']" position="inside">
+            <AIProgress t-if="props.thread.isCorrespondentOdooBot" thread="props.thread"/>
+        </xpath>
+    </t>
+    <t t-name="ai_chatbot.Progress">
+        <section t-foreach="jobs" t-as="job" t-key="job.id" class="o-aiChatbot-progress mx-2 my-2 p-3 border rounded" aria-live="polite">
+            <strong class="d-block small">OdooBot</strong>
+            <div t-if="job.text" class="o-aiChatbot-delta" t-esc="job.text"/>
+            <div t-else="" role="status" t-esc="job.phase"/>
+            <div t-if="job.error" class="text-danger" role="alert" t-esc="job.error"/>
+            <small t-if="job.error and job.text" class="text-muted">Incomplete response; refresh for the final result.</small>
+            <button t-if="job.error" class="btn btn-link btn-sm" type="button" t-on-click="() => this.ai.refresh(job.id)">Refresh result</button>
+        </section>
+    </t>
+</templates>

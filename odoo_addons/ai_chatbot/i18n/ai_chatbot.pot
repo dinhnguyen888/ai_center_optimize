@@ -1,0 +1,154 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* ai_chatbot
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 18.0-20260609\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-06 07:42+0000\n"
+"PO-Revision-Date: 2026-12-06 07:42+0000\n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: \n"
+
+#. module: ai_chatbot
+#: model:ir.actions.client,name:ai_chatbot.action_ai_chatbot
+#: model:ir.ui.menu,name:ai_chatbot.menu_ai_chatbot_root
+msgid "AI Chatbot"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "AI is unavailable. Your message is saved; reopen OdooBot to retry."
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Choosing the next action…"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Codex is processing…"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Connection interrupted"
+msgstr ""
+
+#. module: ai_chatbot
+#: model:ir.ui.menu,name:ai_chatbot.menu_ai_chatbot_chat
+msgid "Conversation"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid ""
+"Could not retrieve the AI result. Refresh to retry the existing request."
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Creating a draft…"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Extracting fields…"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_chatbot.xml:0
+msgid "Incomplete response; refresh for the final result."
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_chatbot.xml:0
+msgid "OdooBot"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_chatbot.xml:0
+msgid "Opening OdooBot…"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Preparing the document…"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Processing…"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Reading Odoo data…"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Reading the document…"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_chatbot.xml:0
+msgid "Refresh result"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Searching permitted documents…"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Streaming stopped. Refresh to retrieve the existing request."
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Submitting request…"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "The stream is unavailable. Refresh to check the existing request."
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Updating a draft…"
+msgstr ""
+
+#. module: ai_chatbot
+#. odoo-javascript
+#: code:addons/ai_chatbot/static/src/ai_stream_service.js:0
+msgid "Waiting for an available worker…"
+msgstr ""

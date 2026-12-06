@@ -1,0 +1,10 @@
+# Colab GPU training only; never install these in the CPU API/OCR venvs.
+# Core versions are compatible with Unsloth's published dependency bounds.
+unsloth==2026.12.3
+unsloth-zoo==2026.12.2
+transformers==5.17.0
+trl==1.15.0
+datasets==4.3.0
+peft==0.22.0
+pydantic==2.14.4
+jinja2>=3.1.6

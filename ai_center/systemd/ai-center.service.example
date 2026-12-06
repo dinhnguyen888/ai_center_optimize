@@ -1,0 +1,36 @@
+# One private AI/OCR instance. The installer resolves @AI_PREFIX@ and @AI_STATE_ROOT@.
+# Inference generates text; OCR extracts printed characters. Only one heavy worker runs.
+[Unit]
+Description=Private base AI and OCR service (%i)
+After=network.target ollama.service
+Requires=ollama.service
+
+[Service]
+Type=simple
+User=ai-center
+Group=ai-center
+WorkingDirectory=@AI_PREFIX@/source
+EnvironmentFile=/etc/ai-center/%i.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=OMP_NUM_THREADS=2
+Environment=OPENBLAS_NUM_THREADS=2
+ExecStart=@AI_PREFIX@/api-venv/bin/python -m uvicorn ai_center.main:create_app --factory --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=315
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=@AI_STATE_ROOT@/%i @AI_STATE_ROOT@/.paddlex @AI_STATE_ROOT@/.cache
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryAccounting=true
+MemoryHigh=1200M
+MemoryMax=1400M
+MemorySwapMax=0
+
+[Install]
+WantedBy=multi-user.target
