@@ -1,0 +1,23 @@
+# Native binary alternative to the Docker example. Bind Qdrant to loopback in YAML.
+[Unit]
+Description=Private AI Qdrant vector index
+After=network.target
+[Service]
+User=ai-center
+Group=ai-center
+WorkingDirectory=/var/lib/ai-center/qdrant
+ExecStart=/opt/ai-center/qdrant/qdrant --config-path /etc/ai-center/qdrant.yaml
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ai-center/qdrant
+MemoryAccounting=true
+MemoryHigh=192M
+MemoryMax=256M
+MemorySwapMax=0
+[Install]
+WantedBy=multi-user.target

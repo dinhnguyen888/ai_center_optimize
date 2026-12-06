@@ -1,0 +1,88 @@
+{
+  "detector": "PP-OCRv5_mobile_det",
+  "detector_dir": "/opt/ai-center/models/detector",
+  "profiles": {
+    "en": {
+      "recognizer": "en_PP-OCRv5_mobile_rec",
+      "recognizer_dir": "/opt/ai-center/models/en"
+    },
+    "latin": {
+      "recognizer": "latin_PP-OCRv5_mobile_rec",
+      "recognizer_dir": "/opt/ai-center/models/latin"
+    },
+    "vi": {
+      "recognizer": "PP-OCRv6_medium_rec",
+      "recognizer_dir": "/opt/ai-center/models/vi"
+    }
+  },
+  "languages": [
+    "en",
+    "vi"
+  ],
+  "engine": "onnxruntime",
+  "files": [
+    {
+      "path": "/opt/ai-center/models/detector/inference.onnx",
+      "bytes": 4826518,
+      "sha256": "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d"
+    },
+    {
+      "path": "/opt/ai-center/models/detector/inference.yml",
+      "bytes": 903,
+      "sha256": "98069072e1b6b37d727fd9d9f11725faa46d6ea0de012f2ed26caea011c37699"
+    },
+    {
+      "path": "/opt/ai-center/models/en/inference.onnx",
+      "bytes": 7848423,
+      "sha256": "b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f"
+    },
+    {
+      "path": "/opt/ai-center/models/en/inference.yml",
+      "bytes": 3964,
+      "sha256": "27e91d0582f40168aa218303c76e184bc78fa7a5d105aad0cfbad8458b441067"
+    },
+    {
+      "path": "/opt/ai-center/models/latin/inference.onnx",
+      "bytes": 8042023,
+      "sha256": "7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498"
+    },
+    {
+      "path": "/opt/ai-center/models/latin/inference.yml",
+      "bytes": 6817,
+      "sha256": "0bbe984570f597af3638e50bdf2e8276f3ab26a61966096538b3b0d1849f5c84"
+    },
+    {
+      "path": "/opt/ai-center/models/vi/inference.onnx",
+      "bytes": 62289039,
+      "sha256": "767305d37d06728fe9578ff8132595ce23f66139df5e2937fd4131bd1dc34f12"
+    },
+    {
+      "path": "/opt/ai-center/models/vi/inference.yml",
+      "bytes": 2393,
+      "sha256": "7a76287c968eaed71fe436c20d1f14915129015fbb4e45fd0adc6c3e18d70e0e"
+    },
+    {
+      "path": "/opt/ai-center/models/vi/charset.txt",
+      "bytes": 680,
+      "sha256": "5d801bf60472c4c1b184b6b6843aa2c754d8daf1429247e07658ee0bd79ab448"
+    },
+    {
+      "path": "/opt/ai-center/models/vi/provenance.json",
+      "bytes": 661,
+      "sha256": "ba19f4c7afc06144128479568bd88608912a872647c8acbdfbf2f43dd8cb289c"
+    }
+  ],
+  "vietnamese_provenance": {
+    "source": "truonggiabao7/ocrdoc-models",
+    "revision": "9b5346432fb84a447fdc4d780a7741126b446b0f",
+    "license": "Apache-2.0 per author model card",
+    "model_card": "https://huggingface.co/truonggiabao7/ocrdoc-models",
+    "template_url": "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx/resolve/50c7eacafc52fa7bcf4194e8cd08e46f8558504b/inference.yml",
+    "template_sha256": "991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129",
+    "trained_by_service": false,
+    "onnx_sha256": "767305d37d06728fe9578ff8132595ce23f66139df5e2937fd4131bd1dc34f12",
+    "charset_sha256": "5d801bf60472c4c1b184b6b6843aa2c754d8daf1429247e07658ee0bd79ab448"
+  },
+  "qualification": "CPU smoke; full per-language CER required",
+  "detector_side_limit": 1280
+}

@@ -1,0 +1,11 @@
+# Enable only after Codex login and model/application budget configuration.
+# Install ONE matching schedule in /etc/cron.d/ai-center. Do not change host timezone.
+# 00:00 Asia/Ho_Chi_Minh = 17:00 UTC on the preceding UTC date.
+# The deployed VPS uses Etc/UTC; process timezone alone does not reschedule cron.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO=""
+# On an Etc/UTC host:
+# 0 17 * * * root /opt/ai-center/source/finetune/nightly-export.sh 2>&1 | /usr/bin/logger -t ai-center-nightly
+# On an Asia/Ho_Chi_Minh host, use this instead:
+# 0 0 * * * root /opt/ai-center/source/finetune/nightly-export.sh 2>&1 | /usr/bin/logger -t ai-center-nightly

@@ -1,0 +1,556 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* ai_intergration
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 18.0-20260609\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-06 10:02+0000\n"
+"PO-Revision-Date: 2026-12-06 10:02+0000\n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: \n"
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "A partner is required for a new draft."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "A positive order ID is required."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "A positive record ID is required."
+msgstr ""
+
+#. module: ai_intergration
+#: model:res.groups,name:ai_intergration.group_ai_bridge
+msgid "AI Service Bridge"
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid ""
+"AI could not complete or verify this request. Check the result before "
+"sending a new request."
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model,name:ai_intergration.model_ai_request
+msgid "AI request"
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid "AI requests can only be created by the AI bridge."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid "AI requests can only be updated from service receipts."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_service.py:0
+msgid "AI service configuration is incomplete."
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model,name:ai_intergration.model_ai_tool_execution
+msgid "AI tool execution"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.actions.server,name:ai_intergration.ir_cron_ai_outbox_ir_actions_server
+msgid "AI: dispatch and finalize OdooBot requests"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_tool_execution__action_id
+msgid "Action"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__answer
+msgid "Answer"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_tool_execution__arguments_hash
+msgid "Arguments Hash"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__channel_id
+msgid "Channel"
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Choose one valid period or an explicit date range."
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__company_id
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_tool_execution__company_id
+msgid "Company"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__create_uid
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_tool_execution__create_uid
+msgid "Created by"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__create_date
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_tool_execution__create_date
+msgid "Created on"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model,name:ai_intergration.model_discuss_channel
+msgid "Discussion Channel"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__display_name
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_tool_execution__display_name
+msgid "Display Name"
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid "Enter an AI question of at most 4000 characters."
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__id
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_tool_execution__id
+msgid "ID"
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "Invalid AI field value."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid "Invalid AI request reference."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "Invalid AI tool arguments."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Invalid date range."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Invalid day threshold."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Invalid filter flag."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Invalid history limit."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Invalid lookup query."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Invalid name filter."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Invalid numeric tool value."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid "Invalid sale order context."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Invalid sale order pagination."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Invalid sale order state."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Invalid tool arguments."
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__write_uid
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_tool_execution__write_uid
+msgid "Last Updated by"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__write_date
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_tool_execution__write_date
+msgid "Last Updated on"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model,name:ai_intergration.model_mail_bot
+msgid "Mail Bot"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__message_id
+msgid "Message"
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "Only a Sales manager can delete a draft through AI."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "Only an accessible draft can be changed."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "Only an accessible draft can be deleted."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Only draft order lines can be changed."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/discuss_channel.py:0
+msgid "Only internal users can open the AI conversation."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+#: code:addons/ai_intergration/models/ai_service.py:0
+msgid "Only internal users can use AI."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "Only new drafts accept up to 20 initial lines."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Only quotations can be emailed."
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__payload_hash
+msgid "Payload Hash"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model,name:ai_intergration.model_ai_service
+msgid "Private AI service bridge"
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Provide a line value to update."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "Provide at least one field to update."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "Provide exactly one order ID or exact name."
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__question
+msgid "Question"
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "Record IDs must be positive integers."
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__reference
+msgid "Reference"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__request_payload
+msgid "Request Payload"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__result
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_tool_execution__result
+msgid "Result"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model,name:ai_intergration.model_sale_order
+msgid "Sales Order"
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "Sales access is required."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid "Send one OCR document per message."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/discuss_channel.py:0
+msgid "Send one PDF, PNG or JPEG document up to 10 MB per message."
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__source_message_id
+msgid "Source Message"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__state
+msgid "State"
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.constraint,message:ai_intergration.constraint_ai_tool_execution_action_unique
+msgid "The AI action ID must be unique."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid "The AI conversation does not belong to this user."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid "The AI conversation is not accessible."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid "The AI request reference conflicts with another payload."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid "The AI request reference has expired."
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.constraint,message:ai_intergration.constraint_ai_request_request_reference_unique
+msgid "The AI request reference must be unique."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_service.py:0
+msgid "The AI service is unavailable."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_service.py:0
+msgid "The AI service rejected the request."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_service.py:0
+msgid "The OCR document could not be uploaded."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid "The OCR document is no longer accessible."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_service.py:0
+msgid "The OCR document is too large."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_service.py:0
+msgid "The OCR document was rejected."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "The customer is not accessible."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "The order line is not accessible."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "The partner is not accessible."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "The pricelist is not accessible."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "The product is not accessible for Sales."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "The quotation customer has no email address."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid "The sale order context is not accessible."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "The sale order is not accessible."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "The warehouse is not accessible."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/ai_request.py:0
+msgid "This AI request is not accessible."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "This field cannot be changed by AI."
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.constraint,message:ai_intergration.constraint_ai_request_source_message_unique
+msgid "This message already has an AI request."
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_tool_execution__tool
+msgid "Tool"
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_order.py:0
+msgid "Unknown AI tool."
+msgstr ""
+
+#. module: ai_intergration
+#. odoo-python
+#: code:addons/ai_intergration/models/sale_context.py:0
+msgid "Use ISO dates YYYY-MM-DD."
+msgstr ""
+
+#. module: ai_intergration
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_request__user_id
+#: model:ir.model.fields,field_description:ai_intergration.field_ai_tool_execution__user_id
+msgid "User"
+msgstr ""

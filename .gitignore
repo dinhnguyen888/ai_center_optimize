@@ -1,9 +1,30 @@
-.env
+# Local environments, credentials and generated state.
+.*
+!/.gitignore
+!**/.env.example
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 *.log
-data/
-models/
-.pytest_cache/
-.mypy_cache/
+*.sqlite3*
+*.db
+*.key
+*.jsonl
+*.onnx
+*.safetensors
+*.gguf
+/ai_center/data/
+/finetune/data/
+**/weights/
+**/checkpoints/
+**/cronjob/
+**/dist/
+*.egg-info/
+*.tmp
+*.swp
+Thumbs.db
+
+# Reports and design documents stay local.
+/ai_center/docs/
+**/docs/

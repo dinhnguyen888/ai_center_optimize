@@ -1,0 +1,6 @@
+# Copy into the dedicated AI_CODEX_HOME/config.toml, then log in as the adapter user.
+# Set model explicitly in AI_CODEX_MODEL; do not copy another user's auth files.
+approval_policy = "never"
+sandbox_mode = "read-only"
+[features]
+shell_tool = false

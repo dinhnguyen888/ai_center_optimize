@@ -1,0 +1,448 @@
+{
+  "version": 1,
+  "provenance": "Generated synthetic policies; not business or training data.",
+  "ocr_pages": [
+    {
+      "language": "en",
+      "path": "tests/fixtures/ocr/en-01.png",
+      "ground_truth": "tests/fixtures/ocr/en-01.txt",
+      "sha256": "e2421d8b17ee3f3aa502e4b5e26ad7364db15b219ea784fe79ab2c581e97998a",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/ocr/en-02.png",
+      "ground_truth": "tests/fixtures/ocr/en-02.txt",
+      "sha256": "039a24c032559c144f80dda6e8bb519a797f39ba6478a8c222d564f917ddcbb0",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/ocr/en-03.png",
+      "ground_truth": "tests/fixtures/ocr/en-03.txt",
+      "sha256": "c6f1651ed82932b8aa72d974ae08189d4b673894a09fe2af0a300f96c07f5381",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/ocr/en-04.png",
+      "ground_truth": "tests/fixtures/ocr/en-04.txt",
+      "sha256": "e44825dadc13b26a236df24bbdd8e47b2b0dfd5408d73aefb2b93ee700fbb5fe",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/ocr/en-05.png",
+      "ground_truth": "tests/fixtures/ocr/en-05.txt",
+      "sha256": "74b18bacebb6fa5b46e44078e5dc886381a99d8081183f839af789c032ac5caf",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/ocr/en-06.png",
+      "ground_truth": "tests/fixtures/ocr/en-06.txt",
+      "sha256": "64898806161f8dd75fb92e45463e2b97357d9eeac190c107cc92afbfa95c2de3",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/ocr/en-07.png",
+      "ground_truth": "tests/fixtures/ocr/en-07.txt",
+      "sha256": "f96b8976653799b39f9df9645ad872dd92731a82fafcfd25b2b83c592f4d38be",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/ocr/en-08.png",
+      "ground_truth": "tests/fixtures/ocr/en-08.txt",
+      "sha256": "603d6b78d36641344b0c058a306c81d26cfd5e3bbd24557771e5553334ec2366",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/ocr/en-09.png",
+      "ground_truth": "tests/fixtures/ocr/en-09.txt",
+      "sha256": "d419039ec3d9534563b9c30c960c6d44d57034eb007762151fb1bf6ce82fb4ce",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/ocr/en-10.png",
+      "ground_truth": "tests/fixtures/ocr/en-10.txt",
+      "sha256": "4e541549dbd43c7e22aa1af90245e1dfed0e416b126eec983bf57af762eea169",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/ocr/vi-01.png",
+      "ground_truth": "tests/fixtures/ocr/vi-01.txt",
+      "sha256": "1e5c115595de011e9abf2311464dda33556ee6cac0ddf612f7a5397b65d36a89",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/ocr/vi-02.png",
+      "ground_truth": "tests/fixtures/ocr/vi-02.txt",
+      "sha256": "26d9a587687d598c5f6f158b2a409b5d3c49e93db09982ae29d7ff05a4ca74df",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/ocr/vi-03.png",
+      "ground_truth": "tests/fixtures/ocr/vi-03.txt",
+      "sha256": "82f3651ca60a7e1a30b0b7665f2a8d58b4a3ad266d051dff45bc501b398b2971",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/ocr/vi-04.png",
+      "ground_truth": "tests/fixtures/ocr/vi-04.txt",
+      "sha256": "505f8b8f519e908c2de13619d244ebb7f0549b11ddbb5383a9ee1604cdc6ab51",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/ocr/vi-05.png",
+      "ground_truth": "tests/fixtures/ocr/vi-05.txt",
+      "sha256": "470cd409b7959be256e30a9d9f2cd0adeecb71a70968dc10c0038efafce3371b",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/ocr/vi-06.png",
+      "ground_truth": "tests/fixtures/ocr/vi-06.txt",
+      "sha256": "7d1981863e3d348397b816a7c7b76757489a6befe5f287fb180cca6ea0c18465",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/ocr/vi-07.png",
+      "ground_truth": "tests/fixtures/ocr/vi-07.txt",
+      "sha256": "c4f41b6ca3d28e79635675e02e867965ae2ab94a561797e0bf66307a49709eb4",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/ocr/vi-08.png",
+      "ground_truth": "tests/fixtures/ocr/vi-08.txt",
+      "sha256": "2fd4d90609ab3bdf864e4b4ec9d084f2dd1eeb877c53e21f468e7e884c0f4540",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/ocr/vi-09.png",
+      "ground_truth": "tests/fixtures/ocr/vi-09.txt",
+      "sha256": "1abc89feeb2418478ae6b441e6ed6775d7a58f6bb0d8cbbe367b74c89a885f15",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/ocr/vi-10.png",
+      "ground_truth": "tests/fixtures/ocr/vi-10.txt",
+      "sha256": "938123e75df9a692d600acbe32663957b2cdf71ada354cee1621c21d3d14a785",
+      "synthetic": true
+    }
+  ],
+  "documents": [
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-01.txt",
+      "sha256": "a5c439143339d222048885020edaf4869a755a550ec92ce7c43e2bc0f7349303",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-02.txt",
+      "sha256": "bfe5c23e85bb7938885d6decc2bb81725403bc7087fdbd725aa7e1b0a9a69341",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-03.txt",
+      "sha256": "5c78be67f7378a8f28b1bda3fec1105d15d646f2096224a46733aeaf9f6aff71",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-04.txt",
+      "sha256": "0902041e2a7b0e7124718d7aa0a57ec552a50900502a7ca8283822f8e5a9e862",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-05.txt",
+      "sha256": "ca1ae60e1eb8b59dce5e8e536f190481a28dd48ae08a539b132e3237059b733c",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-06.txt",
+      "sha256": "16ebf6d2ee92ffb5a39c9db41c16b940a0883677d6c95d76990b64c1d2bd57b5",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-07.txt",
+      "sha256": "ef49f13af13794c133bdb4584b8c948e84aee8256ab85fe2cc42893373574ac3",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-08.txt",
+      "sha256": "e989e3f4470dc48fd2d8a017cab6f73ce310a8cc443233ee36fbf40dc4b4f5a3",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-09.txt",
+      "sha256": "86849fe900d2b89a8bf695cc7c0287015a967d55cbd750971dde9e71dc62943e",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-10.txt",
+      "sha256": "9efb323f9cf51e8aa2b8b9902924f3236e1bf8c5acb5063b577403a97f95c0f8",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-11.txt",
+      "sha256": "4734885ccb92e16830cbc7672ccf102cb133f0f105dfb75a7e644b0607e4bd68",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-12.txt",
+      "sha256": "169aa03c29d696a0f418d3badc22fb0dad8d423692797e25f16f00fbbb246f10",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-13.txt",
+      "sha256": "c46a924add28452083dd87b502432791fdf665dc23f5b0a2183ededbd35da709",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-14.txt",
+      "sha256": "049965821559b484efbeb35c317e8b9c5f851d1b5746d7c7a106c43afaea61d1",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-15.txt",
+      "sha256": "e6837ab60c9b7c660bd04fa46a52a5f4e1c2f20b7ab726dc49dd3b5283df2858",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-16.txt",
+      "sha256": "fe0f78b8f2335797375beffa9d8870996a22f0ee82affd79d2c038f29d994814",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-17.txt",
+      "sha256": "9b6924fde392ee9379998fbd5da98232b98dd856cf5e829d04b598f831426ec5",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-18.txt",
+      "sha256": "e9638b0ca5237a739a2e94fb8cf594e15db56082ed60d3768adccc0446d6a087",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-19.txt",
+      "sha256": "27704dbd9b2a890f38ad86abf6ee7766d7e7276ff2834a64dde0d84c4c11f724",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-20.txt",
+      "sha256": "878ca597b72515c7b9d664ce19a90afde05107bf641ecb95564ec29b31bab52e",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-21.txt",
+      "sha256": "793182bd98a7614f8367e7d8e57013e78221e16aab019c1a9b2822883031c739",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-22.txt",
+      "sha256": "7f4e11ed7bf6341b8d3786d623ea2c1ad3fdd35a360a72509b5009ae44922a56",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-23.txt",
+      "sha256": "2334098d40b290ea2eb648840f3c39dc2f97157992a6c24135fd3054d7f3e1b2",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-24.txt",
+      "sha256": "d25c0ad72139410827f14fcd9f53ab68dc2dbb2b12d0b8451427f86010388117",
+      "synthetic": true
+    },
+    {
+      "language": "en",
+      "path": "tests/fixtures/documents/en-25.txt",
+      "sha256": "d2dbe5a56334f393670c107b84becaaf9a53d101e68fba83b7fe026b06c8982c",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-01.txt",
+      "sha256": "914436f28b145d515d525dee381e01d0ea8cca82aff0a1e26f4874e99a5056cc",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-02.txt",
+      "sha256": "112b2eb95d295c9ad62ca814838c244982b771605a7cff29eba9ffc85c21083f",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-03.txt",
+      "sha256": "1dc3b733bf86b65eee952231d4fd203f669fcd86f3b2a5bebb138b965e3fa0f7",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-04.txt",
+      "sha256": "e1a7d0abbbf3c9aa3a42797ced66eb6c3e4a1d25fd29ce7d80473d2a9a11686e",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-05.txt",
+      "sha256": "1923c1c3f3c2aa5e858c9688c390ca1b3afb7377a10f06cf55b6f2e550a9ca9b",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-06.txt",
+      "sha256": "618012cb022bfa84edd57e4367951b09a125418304350aa23fabc2cf32056be7",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-07.txt",
+      "sha256": "0150e7a68c08dc2f4b1ae0b9a2dd8f94a67a4b65a75a9b09f74acc1623e5dca2",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-08.txt",
+      "sha256": "5d198aeb54517d44053a5b3d76bed67d9277cb8d698ae9127d8055e9aec5e426",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-09.txt",
+      "sha256": "64ab62babf17188abeb3f50de464c091046ce078076d4d0e89ecaaf2d7c9e0e5",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-10.txt",
+      "sha256": "eeca35fd7bf887f31aacc386eaf28b5829ff7c672ff8b3edeaf2b2e1320b3d2d",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-11.txt",
+      "sha256": "ddedfb3100588da4ceba93deeddbc4a7142bccca20b858ebb48a2a7e4d485ac4",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-12.txt",
+      "sha256": "a4b95b5d53f9aab632cd0742a9e096efc20bf028f5af4f42f15f4ee179d26d45",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-13.txt",
+      "sha256": "4c7a908e738c045345a46284eec5c8f99a9a78959fe0f57b2e504025224d188b",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-14.txt",
+      "sha256": "d333343518f215249bcf6c6fe9aa7c13a0309b5c47ca17134aa791c1c2239f00",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-15.txt",
+      "sha256": "3af4db161baf672e7eb30b16fc5ce1badbd38fba30c1a4f75f6b0c5ab64bfd02",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-16.txt",
+      "sha256": "ecf260c1409df4bb3efc4bdfcbd5b6fa35da627d19cccb1439135262cf1c59dc",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-17.txt",
+      "sha256": "71270f8ea7c8930384ec8f694c902dde8720c9c7c7fa05018f35d6bab7babf9a",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-18.txt",
+      "sha256": "12c3b73d1c7639694ed18eae78ec5765e90a9121e87c2c40632e5928c204fdc8",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-19.txt",
+      "sha256": "d63c055ce4bf57dac755534f75ebbe08194b74f4a4f97b4bfec1d965afe3baf5",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-20.txt",
+      "sha256": "256b397a1de6e7ad135617dbf13cea2ba7a1880f53ae852fdb44591463a6d297",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-21.txt",
+      "sha256": "03fe25d0fad9336c9005e349d27fa29e97d804334be8da431284f4978ef7bcb2",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-22.txt",
+      "sha256": "9f90bb0302dca6ad8c5a3e7540030afcfed74b42fb8e358c1992a3a356233d44",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-23.txt",
+      "sha256": "c311abe3a2304929e474850f982e5b14ff4ca3d776569cae2d67eb0d279efea2",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-24.txt",
+      "sha256": "860857e0e2a4b18830e5d404c61781339883405acfb1250c5148e47d5304ad0c",
+      "synthetic": true
+    },
+    {
+      "language": "vi",
+      "path": "tests/fixtures/documents/vi-25.txt",
+      "sha256": "a785b813f70f85f63e9858480e68d6e7697a60ab1954514fe9f4e5b767c1bd30",
+      "synthetic": true
+    }
+  ]
+}
