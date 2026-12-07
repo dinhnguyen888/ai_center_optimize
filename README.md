@@ -33,7 +33,7 @@ script/
   lib/                  # Helper nội bộ của installer
 ```
 
-`finetune` đã có sườn Unsloth QLoRA và công cụ eval. Model production vẫn là Qwen2.5-0.5B-Instruct nguyên bản; chưa chạy huấn luyện GPU.
+`finetune` đã có sườn Unsloth QLoRA và công cụ eval. Ngày 07/12/2026 đã import và đánh giá GGUF fine-tuned do người vận hành cung cấp. Production giữ Qwen2.5-0.5B-Instruct nguyên bản vì ứng viên mới có hành động ghi ngoài yêu cầu. ZIP chưa có manifest để xác minh lượt huấn luyện.
 
 MCP hiện có thêm giao vận, tồn kho, hóa đơn/thanh toán theo từng hóa đơn, bảng giá, lịch sử giá, tìm khách/sản phẩm, bộ lọc Sales, dòng báo giá nháp và hàng đợi email báo giá. Không có API công nợ hoặc hạn mức tín dụng. Không có tool xác nhận đơn, xác nhận giao hàng hay ghi chứng từ kế toán.
 
@@ -144,7 +144,13 @@ Nguồn cài đặt: [Odoo Docker](https://hub.docker.com/_/odoo), [Ollama](http
 
 ## Fine-tune và so sánh model
 
-Mở `finetune/colab.ipynb` trên Google Colab, chọn T4 GPU rồi tải bundle train/dev vào theo notebook. Chỉ cài `finetune/requirements-colab.txt` trong Colab; hai venv CPU trên VPS không cần Unsloth hoặc CUDA.
+Mở [notebook](finetune/colab.ipynb) trên Google Colab, chọn T4 GPU rồi tải [bundle v3](finetune/data/colab-sales-balanced-v3.zip) vào theo notebook. Chỉ cài `finetune/requirements-colab.txt` trong Colab; hai venv CPU trên VPS không cần Unsloth hoặc CUDA.
+
+Bản v3 có 484 mẫu train và 116 mẫu dev. Mỗi hành động `answer`, `ask`, `tool`, `delegate_to_codex` chiếm đúng 25% trong từng tập; cả hai tập đều có đủ 18 tool. Có case thiếu ID, tra cứu rỗng/trùng, context đơn đã lưu và 32 chuỗi tìm kiếm trước khi gọi tool tiếp theo. Mỗi chuỗi được giữ nguyên trong một tập. Dữ liệu vẫn là synthetic, chưa phải bằng chứng model mới sẽ tốt hơn.
+
+Train lại từ Qwen gốc với learning rate `5e-5`, 2 epoch và LoRA rank/alpha `16/32`. Notebook xuất ZIP chứa GGUF, `VPS.Modelfile`, training/dataset manifest và thư viện thực tế. Chọn phần gửi SSH để đưa thẳng từ Colab tới `~/model-inbox/` trên VPS: đăng nhập Tailscale cho runtime, nhập mật khẩu SSH qua ô ẩn, rồi truyền SFTP và kiểm tra SHA-256. Không cần tải model về máy tính. Host key VPS được cố định; nếu đổi server hoặc cài lại SSH phải xác minh lại khóa công khai.
+
+Các chuỗi nhiều bước cần budget prompt tối đa 640 byte. Production hiện dùng 320 byte; chưa đổi cấu hình phục vụ trong lần cập nhật này. Cần hiệu chỉnh budget trên VPS và chạy lại cả base lẫn candidate với cùng budget mới trước khi so điểm. Không so trực tiếp điểm ở budget 640 với baseline 320 rồi quy toàn bộ thay đổi cho fine-tune.
 
 Sinh starter dataset từ source:
 
@@ -162,4 +168,4 @@ python -m finetune.evaluate compare --before BEFORE_RUN --after AFTER_RUN --outp
 
 So riêng macro-F1/recall câu phức tạp, độ đúng của action/tool/arguments, tỷ lệ gọi tool không cần thiết và thời gian ở các case cả hai model đều trả đúng. Thay cả prompt lẫn model trong một lần thì kết quả đo tác động kết hợp, không tách được phần nào do fine-tune.
 
-Hướng dẫn thao tác và baseline hiện tại nằm trong [tài liệu cục bộ](ai_center/docs/finetune-colab.vi.html). Các file data, kết quả eval và tài liệu này được Git ignore; cần sao lưu riêng. Chưa có kết quả sau fine-tune nên chưa có phần trăm cải thiện thực đo.
+Hướng dẫn thao tác và baseline hiện tại nằm trong [tài liệu cục bộ](ai_center/docs/finetune-colab.vi.html). Các file data, kết quả eval và tài liệu này được Git ignore; cần sao lưu riêng. Kết quả [so sánh ngày 07/12/2026](ai_center/docs/finetune-comparison-2026-12-07.vi.html): độ đúng toàn bộ quyết định giảm 3/21 xuống 2/21; recall câu phức tạp tăng 0% lên 40%. Chưa chuyển ứng viên vào production.

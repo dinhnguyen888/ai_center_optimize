@@ -103,6 +103,7 @@ def train(
     epochs=2,
     export_gguf=False,
     max_steps=-1,
+    learning_rate=5e-5,
 ):
     """Train a reproducible adapter, save metadata, and optionally export Q4_K_M.
 
@@ -161,7 +162,7 @@ def train(
         gradient_accumulation_steps=4,
         num_train_epochs=epochs,
         max_steps=max_steps,
-        learning_rate=1e-4,
+        learning_rate=learning_rate,
         warmup_ratio=0.05,
         weight_decay=0.01,
         lr_scheduler_type="linear",
@@ -194,6 +195,11 @@ def train(
         "base_model": BASE_MODEL,
         "base_revision": BASE_REVISION,
         "seed": 3407,
+        "learning_rate": learning_rate,
+        "epochs": epochs,
+        "max_steps": max_steps,
+        "lora_rank": 16,
+        "lora_alpha": 32,
         "method": "Unsloth QLoRA SFT",
         "dataset_manifest": json.loads(Path(manifest_path).read_text()),
         "gpu": torch.cuda.get_device_name(),
@@ -237,10 +243,20 @@ def main():
     p.add_argument("--manifest", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--epochs", type=int, default=2)
+    p.add_argument("--learning-rate", type=float, default=5e-5)
     p.add_argument("--max-steps", type=int, default=-1)
     p.add_argument("--export-gguf", action="store_true")
     a = p.parse_args()
-    train(a.train, a.dev, a.manifest, a.output, a.epochs, a.export_gguf, a.max_steps)
+    train(
+        a.train,
+        a.dev,
+        a.manifest,
+        a.output,
+        a.epochs,
+        a.export_gguf,
+        a.max_steps,
+        a.learning_rate,
+    )
 
 
 if __name__ == "__main__":
