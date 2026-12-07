@@ -10,6 +10,7 @@ import hashlib
 import json
 import random
 import unicodedata
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from ai_center.models.schemas import Decision
@@ -47,7 +48,10 @@ def write_jsonl(path, rows):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if path.exists():
         raise ValueError("Output already exists; choose a new versioned directory")
-    path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+    path.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+        encoding="utf-8",
+    )
     path.chmod(0o600)
 
 
@@ -815,13 +819,331 @@ def synthetic_cases():
             }
 
 
-def build(output, eval_path=None, max_bytes=320):
+def supplemental_cases():
+    """Teach abstention, ordinary chat, delegation and grounded tool trajectories.
+
+    Every trajectory shares one split group. A row predicts only the next action,
+    using the exact serving observation envelope. Synthetic IDs vary independently;
+    missing or ambiguous identifiers never become an arbitrary write target.
+    """
+
+    def row(group, question, expected, observations=(), **extra):
+        return dict(
+            id="syn-" + fingerprint([group, question, observations, expected])[:16],
+            group_id=group,
+            origin="synthetic",
+            review_state="generated",
+            roles=ROLES,
+            question=question,
+            observations=list(observations),
+            expected=expected,
+            **extra,
+        )
+
+    def act(tool, **arguments):
+        return {"next_action": "tool", "tool": tool, "arguments": arguments}
+
+    def obs(tool, **result):
+        return {"tool": tool, "result": result}
+
+    greetings = [
+        "Chào buổi chiều",
+        "Chào buổi tối",
+        "Cảm ơn nhé",
+        "Mình hiểu rồi",
+        "Bạn còn ở đây không?",
+        "Chúc bạn ngày tốt lành",
+        "Cảm ơn đã giải thích",
+        "Mình quay lại rồi",
+        "Ổn rồi bạn",
+        "Tớ đã đọc rồi",
+        "Hẹn gặp lại",
+        "Nói chuyện chút nhé",
+        "Good evening",
+        "Good afternoon",
+        "Thank you",
+        "Are you there?",
+        "That helps",
+        "I understand now",
+        "See you later",
+        "Glad to be back",
+        "Much appreciated",
+        "Sounds good",
+        "All clear",
+        "Have a nice day",
+        "Thanks, that is enough",
+        "I am back",
+    ]
+    for i, phrase in enumerate(greetings):
+        for suffix in ("", ".", " 🙂", "!"):
+            yield row(
+                f"chat-{i}",
+                phrase + suffix,
+                {
+                    "next_action": "answer",
+                    "answer": "Tôi đang ở đây."
+                    if language_vi(phrase)
+                    else "I am here.",
+                },
+            )
+    missing = [
+        ("Kiểm tra giao hàng đơn đang nói tới", "Bạn gửi mã hoặc ID đơn giúp tôi."),
+        ("Xem hóa đơn của đơn đó", "Bạn gửi mã hoặc ID đơn giúp tôi."),
+        ("Xóa báo giá đang xem", "Bạn gửi mã hoặc ID báo giá cần xóa."),
+        ("Gửi báo giá đó qua email", "Bạn gửi mã hoặc ID báo giá cần gửi."),
+        ("Đổi số lượng dòng này thành 6", "Bạn gửi ID đơn và dòng hàng cần sửa."),
+        ("Tra bảng giá của khách đó", "Bạn gửi tên hoặc ID khách hàng."),
+        ("Kiểm tra tồn kho mã hàng đó", "Bạn gửi mã hoặc ID sản phẩm."),
+        ("Tạo báo giá giúp mình", "Bạn cho biết khách hàng và mặt hàng cần báo giá."),
+        ("Add this item to that quotation", "Which order and product should I use?"),
+        ("Delete that draft", "Please provide the order reference."),
+        ("Check their pricelist", "Which customer should I look up?"),
+        ("Email that quotation", "Please provide the quotation reference."),
+        ("Change this line quantity", "Please provide the order, line and quantity."),
+        ("Show stock for that item", "Please provide the product code or ID."),
+        ("Create a quote for them", "Please identify the customer and items."),
+        ("What happened to that delivery?", "Please identify the order."),
+    ]
+    for i, (q, answer) in enumerate(missing):
+        for prefix in (
+            "",
+            "Nhờ bạn: " if language_vi(q) else "Please: ",
+            "Giúp mình: " if language_vi(q) else "Help me: ",
+            "Mình cần: " if language_vi(q) else "I need: ",
+            "Bây giờ: " if language_vi(q) else "Now: ",
+            "Cụ thể là: " if language_vi(q) else "Specifically: ",
+        ):
+            yield row(
+                f"missing-{i}", prefix + q, {"next_action": "ask", "answer": answer}
+            )
+    topics = [
+        "doanh số",
+        "lợi nhuận",
+        "chiết khấu",
+        "giá bán",
+        "nhu cầu",
+        "thị trường",
+        "giao hàng",
+        "tồn kho",
+        "tỷ lệ chốt",
+        "khách hàng",
+        "bán chéo",
+        "doanh thu",
+        "độ chính xác dự báo",
+        "hiệu suất bán hàng",
+        "khách quay lại",
+        "tốc độ xử lý báo giá",
+        "chiến dịch bán hàng",
+        "nhóm sản phẩm",
+        "tỷ lệ trả hàng",
+        "cơ cấu doanh thu",
+    ]
+    for i, topic in enumerate(topics):
+        for prefix in (
+            "Phân tích nguyên nhân biến động ",
+            "Dự báo xu hướng ",
+            "Đánh giá rủi ro về ",
+            "Đề xuất chiến lược cải thiện ",
+            "Nhận xét diễn biến ",
+            "Lập kế hoạch cải thiện ",
+            "So sánh và giải thích thay đổi ",
+            "Đánh giá các phương án về ",
+        ):
+            yield row(
+                f"analysis-vi-{i}", prefix + topic, {"next_action": "delegate_to_codex"}
+            )
+    for i, topic in enumerate(
+        ("sales", "margin", "pricing", "inventory", "delivery", "market demand")
+    ):
+        for prefix in (
+            "Analyze changes in ",
+            "Forecast ",
+            "Assess risks in ",
+            "Recommend a strategy for ",
+        ):
+            yield row(
+                f"analysis-en-{i}", prefix + topic, {"next_action": "delegate_to_codex"}
+            )
+
+    for n in (13, 29, 64, 117, 281, 409, 623, 857):
+        partner, product, order = n, n + 31, n + 73
+        for lang in ("vi", "en"):
+            group = f"create-chain-{lang}-{n}"
+            q = (
+                f"Lập nháp khách C{n}, hàng P{n} x2"
+                if lang == "vi"
+                else f"Draft C{n}, P{n} x2"
+            )
+            customer = obs(
+                "odoo_partner_search",
+                records=[{"id": partner, "name": f"C{n}"}],
+                has_more=False,
+            )
+            item = obs(
+                "odoo_product_search",
+                records=[{"id": product, "default_code": f"P{n}"}],
+                has_more=False,
+            )
+            created = obs(
+                "odoo_create_draft",
+                records=[{"id": order, "state": "draft"}],
+                committed_action="odoo_create_draft",
+            )
+            yield row(
+                group,
+                q,
+                act("odoo_partner_search", query=f"C{n}"),
+                trajectory=True,
+                step=0,
+            )
+            yield row(
+                group,
+                q,
+                act("odoo_product_search", query=f"P{n}"),
+                [customer],
+                trajectory=True,
+                step=1,
+            )
+            yield row(
+                group,
+                q,
+                act(
+                    "odoo_create_draft",
+                    partner_id=partner,
+                    lines=[{"product_id": product, "quantity": 2}],
+                ),
+                [customer, item],
+                trajectory=True,
+                step=2,
+            )
+            # The complete history is retained; larger rows are explicitly budget-filtered.
+            yield row(
+                group,
+                q,
+                {
+                    "next_action": "answer",
+                    "answer": f"Đã tạo nháp {order}."
+                    if lang == "vi"
+                    else f"Draft {order} created.",
+                },
+                [customer, item, created],
+                trajectory=True,
+                step=3,
+            )
+            q2 = f"Tồn kho P{n}?" if lang == "vi" else f"Stock P{n}?"
+            g = f"stock-chain-{lang}-{n}"
+            yield row(
+                g,
+                q2,
+                act("odoo_product_search", query=f"P{n}"),
+                trajectory=True,
+                step=0,
+            )
+            yield row(
+                g,
+                q2,
+                act("odoo_stock", product_id=product),
+                [item],
+                trajectory=True,
+                step=1,
+            )
+            stock = obs("odoo_stock", records=[{"id": product, "qty_available": 8}])
+            yield row(
+                g,
+                q2,
+                {
+                    "next_action": "answer",
+                    "answer": "Tồn kho hiện có 8."
+                    if lang == "vi"
+                    else "Available stock is 8.",
+                },
+                [item, stock],
+                trajectory=True,
+                step=2,
+            )
+            for state, records in (
+                ("empty", []),
+                ("ambiguous", [{"id": partner}, {"id": partner + 9}]),
+            ):
+                yield row(
+                    group,
+                    q,
+                    {
+                        "next_action": "ask",
+                        "answer": "Bạn xác định lại khách hàng giúp tôi."
+                        if lang == "vi"
+                        else "Please identify the customer uniquely.",
+                    },
+                    [obs("odoo_partner_search", records=records, has_more=False)],
+                )
+            q3 = (
+                f"Xem giao hàng đơn đang mở {n}"
+                if lang == "vi"
+                else f"Delivery for the open order {n}"
+            )
+            yield row(
+                f"saved-context-{lang}-{n}",
+                q3,
+                act("odoo_delivery_status", order_id=order),
+                sale_order_id=order,
+            )
+
+
+def language_vi(question):
+    """Match the serving language heuristic without modifying serving prompts."""
+    from ai_center.services.inference import language
+
+    return language(question) == "vi"
+
+
+def balance_partition(rows):
+    """Keep all trajectory steps, then fill each action to the same count.
+
+    The smallest available action sets the target unless complete trajectories need
+    more rows. Never duplicate rows to manufacture a larger balanced dataset.
+    """
+    actions = ("answer", "ask", "tool", "delegate_to_codex")
+    buckets = {
+        a: [r for r in rows if r["expected"]["next_action"] == a] for a in actions
+    }
+    required = {a: [r for r in buckets[a] if r.get("trajectory")] for a in actions}
+    # Preserve at least one case for every available tool in each partition.
+    present = {r["expected"]["tool"] for r in required["tool"]}
+    for row in buckets["tool"]:
+        if row["expected"]["tool"] not in present:
+            required["tool"].append(row)
+            present.add(row["expected"]["tool"])
+    target = max(min(map(len, buckets.values())), max(map(len, required.values())))
+    if any(len(v) < target for v in buckets.values()):
+        raise ValueError("Not enough unique cases to balance complete trajectories")
+    selected = []
+    for action in actions:
+        chosen = required[action][:]
+        chosen_ids = {r["id"] for r in chosen}
+        # Round-robin families prevents one CRUD template from consuming the quota.
+        groups = defaultdict(list)
+        for r in buckets[action]:
+            if r["id"] not in chosen_ids:
+                groups[r["group_id"]].append(r)
+        names = sorted(groups)
+        random.Random(3407).shuffle(names)
+        while len(chosen) < target:
+            for name in names:
+                if groups[name] and len(chosen) < target:
+                    chosen.append(groups[name].pop(0))
+        selected.extend(chosen)
+    random.Random(3407).shuffle(selected)
+    return selected
+
+
+def build(output, eval_path=None, max_bytes=640):
     """Build grouped synthetic train/dev without copying any held-out eval question."""
     output = Path(output)
     heldout = load_jsonl(eval_path) if eval_path else []
     blocked = {question_key(r["question"]) for r in heldout}
     rows, excluded = [], []
-    for row in synthetic_cases():
+    blocked_trajectories = set()
+    for row in list(synthetic_cases()) + list(supplemental_cases()):
         validate_case(row)
         prompt, _ = case_prompt(row)
         reason = (
@@ -832,9 +1154,27 @@ def build(output, eval_path=None, max_bytes=320):
             else None
         )
         if reason:
+            if row.get("trajectory"):
+                blocked_trajectories.add(row["group_id"])
             excluded.append({"id": row["id"], "reason": reason})
             continue
         rows.append(row)
+    # A budget/held-out rejection excludes the whole sequence, not just its last step.
+    retained = []
+    for row in rows:
+        if row["group_id"] in blocked_trajectories:
+            excluded.append({"id": row["id"], "reason": "incomplete_trajectory"})
+        else:
+            retained.append(row)
+    rows = retained
+    # Remove duplicate inputs, including any duplicate created by supplemental templates.
+    unique = {}
+    for row in rows:
+        key = fingerprint(case_prompt(row)[0])
+        if key in unique and unique[key]["expected"] != row["expected"]:
+            raise ValueError("Conflicting labels for identical serving input")
+        unique.setdefault(key, row)
+    rows = list(unique.values())
     groups = sorted({r["group_id"] for r in rows})
     # Group families by action/tool so both partitions cover the actual learning goals.
     strata = {}
@@ -847,13 +1187,17 @@ def build(output, eval_path=None, max_bytes=320):
             random.Random(3407).shuffle(names)
             dev_groups.update(names[: max(1, round(len(names) * 0.2))])
     partitions = {
-        "train": [r for r in rows if r["group_id"] not in dev_groups],
-        "dev": [r for r in rows if r["group_id"] in dev_groups],
+        "train": balance_partition(
+            [r for r in rows if r["group_id"] not in dev_groups]
+        ),
+        "dev": balance_partition([r for r in rows if r["group_id"] in dev_groups]),
     }
     for name, examples in partitions.items():
         write_jsonl(output / (name + ".jsonl"), examples)
     manifest = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "balance": "equal next_action counts; complete trajectories retained",
+        "required_serving_prompt_bytes": max_bytes,
         "seed": 3407,
         "source": "synthetic_only",
         "max_prompt_bytes": max_bytes,
@@ -861,6 +1205,15 @@ def build(output, eval_path=None, max_bytes=320):
         "partitions": {
             name: {
                 "count": len(v),
+                "actions": dict(Counter(r["expected"]["next_action"] for r in v)),
+                "trajectory_rows": sum(bool(r.get("trajectory")) for r in v),
+                "tools": dict(
+                    Counter(
+                        r["expected"]["tool"]
+                        for r in v
+                        if r["expected"]["next_action"] == "tool"
+                    )
+                ),
                 "hash": fingerprint(v),
                 "prompt_hash": fingerprint([case_prompt(r) for r in v]),
                 "groups": sorted({r["group_id"] for r in v}),
@@ -871,7 +1224,8 @@ def build(output, eval_path=None, max_bytes=320):
         "real_evaluation_generated": False,
     }
     (output / "manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
     )
     return manifest
 
@@ -909,8 +1263,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--eval", type=Path)
+    parser.add_argument("--max-prompt-bytes", type=int, default=640)
     args = parser.parse_args()
-    result = build(args.output, args.eval)
+    result = build(args.output, args.eval, args.max_prompt_bytes)
     print(json.dumps({k: v["count"] for k, v in result["partitions"].items()}))
 
 
