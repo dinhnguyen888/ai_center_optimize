@@ -171,7 +171,7 @@ class Samples:
         pending/rejected samples and observed incorrect answers are never promoted.
         """
         require(ctx, "dataset_admin")
-        from ai_center.services.documents import Documents
+        from ai_center.services.rag.documents import Documents
 
         documents = Documents(self.store, None, None, None)
         rows = self.list(ctx, "approved")

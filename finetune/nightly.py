@@ -363,7 +363,7 @@ class Nightly:
                         ):
                             if client:
                                 client.close()
-                            from ai_center.services.codex import CodexSession
+                            from ai_center.services.adapters.codex import CodexSession
 
                             client = CodexSession(
                                 self.settings,

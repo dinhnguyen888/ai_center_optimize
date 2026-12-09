@@ -2,7 +2,7 @@
 
 from fastapi import Depends, Request
 from ai_center.models.schemas import DocumentIngest, DocumentAccess
-from ai_center.services.worker import check_resources
+from ai_center.services.orchestration.worker import check_resources
 
 
 from fastapi import APIRouter

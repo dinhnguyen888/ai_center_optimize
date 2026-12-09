@@ -58,7 +58,7 @@ class CodexSession:
                 + json.dumps(
                     [
                         "-m",
-                        "ai_center.services.mcp_server",
+                        "ai_center.services.adapters.mcp_server",
                         "--context",
                         str(context_file),
                     ]

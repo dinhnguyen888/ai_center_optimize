@@ -125,7 +125,7 @@ class OCR:
         started=time.monotonic()
         with tempfile.TemporaryDirectory(prefix='ocr-',dir=self.settings.data_dir) as directory:
             out=Path(directory)/'result.json'
-            command=[self.settings.ocr_python,'-m','ai_center.services.ocr_child','--manifest',str(self.settings.ocr_manifest),
+            command=[self.settings.ocr_python,'-m','ai_center.services.adapters.ocr_child','--manifest',str(self.settings.ocr_manifest),
                      '--input',upload['managed_path'],'--output',str(out),'--language',payload.get('language','auto'),'--max-pages',str(self.settings.max_pages),
                      '--max-pixels',str(self.settings.max_pixels),'--max-dimension',str(self.settings.max_dimension)]
             run_child(command,job['deadline_at']-time.time())

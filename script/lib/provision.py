@@ -377,7 +377,7 @@ def runtime(config):
         [
             str(PREFIX / "api-venv/bin/python"),
             "-c",
-            "from ai_center.settings import Settings; from ai_center.services.inference import Inference; Inference(Settings.from_env()).verify()",
+            "from ai_center.settings import Settings; from ai_center.services.adapters.inference import Inference; Inference(Settings.from_env()).verify()",
         ],
         cwd=REPO,
         env=dict(os.environ, **{k: str(v) for k, v in values.items()}),

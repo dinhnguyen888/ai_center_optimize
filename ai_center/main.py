@@ -8,19 +8,19 @@ separate fail-closed admission gate. Heavy work runs outside HTTP threads.
 from fastapi import FastAPI
 from ai_center.settings import Settings
 from ai_center.models.store import Store
-from ai_center.services.audit import Audit
+from ai_center.services.orchestration.audit import Audit
 from ai_center.models.schemas import ServiceError
 from ai_center.auth import Registry
-from ai_center.services.worker import Worker
-from ai_center.services.inference import Inference
-from ai_center.services.uploads import Uploads
-from ai_center.services.ocr import OCR
-from ai_center.services.documents import Documents
+from ai_center.services.orchestration.worker import Worker
+from ai_center.services.adapters.inference import Inference
+from ai_center.services.rag.uploads import Uploads
+from ai_center.services.adapters.ocr import OCR
+from ai_center.services.rag.documents import Documents
 from contextlib import asynccontextmanager
 import json
 import time
-from ai_center.services.streaming import Streams
-from ai_center.services.execution import Execution
+from ai_center.services.orchestration.streaming import Streams
+from ai_center.services.orchestration.execution import Execution
 
 
 def create_app(settings=None):

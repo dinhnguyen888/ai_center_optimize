@@ -14,8 +14,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ai_center.models.schemas import Decision
-from ai_center.services.inference import decision_input
-from ai_center.services.tools import DEFINITIONS, definitions_for_roles
+from ai_center.services.adapters.inference import decision_input
+from ai_center.services.tools.tools import DEFINITIONS, definitions_for_roles
 
 ROLES = ["service_user", "odoo_read", "odoo_write", "odoo_delete"]
 SYSTEM = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant."
@@ -75,7 +75,7 @@ def validate_case(row):
 
 def case_prompt(row):
     """Render exactly the current service input, including saved Sales context."""
-    from ai_center.services.inference import question_with_context
+    from ai_center.services.adapters.inference import question_with_context
 
     return decision_input(
         question_with_context(row),
@@ -1091,7 +1091,7 @@ def supplemental_cases():
 
 def language_vi(question):
     """Match the serving language heuristic without modifying serving prompts."""
-    from ai_center.services.inference import language
+    from ai_center.services.adapters.inference import language
 
     return language(question) == "vi"
 

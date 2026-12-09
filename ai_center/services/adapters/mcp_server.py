@@ -34,8 +34,8 @@ def main():
         if isinstance(getattr(defaults, field.name), Path):
             values[field.name] = Path(values[field.name])
     from ai_center.main import create_app
-    from ai_center.services.tools import Tools
-    from ai_center.services.trace import Trace
+    from ai_center.services.tools.tools import Tools
+    from ai_center.services.orchestration.trace import Trace
 
     app = create_app(Settings(**values))
     execution = app.state.execution
