@@ -151,12 +151,9 @@ class Execution:
             except ServiceError as error:
                 if not self.settings.codex_enabled:
                     raise
-                self.streams.publish(job["request_pk"], "answer_reset", {})
-                trace.emit(
-                    "model.fallback.recorded",
-                    {"error_code": error.code, "next_action": "delegate_to_codex"},
+                result = self._fallback_to_codex(
+                    job, payload, ctx, trace, error.code, reset_stream=True
                 )
-                result = self.codex(job, payload, ctx, trace)
                 break
             trace.emit(
                 "model.decision.recorded",
@@ -184,53 +181,21 @@ class Execution:
                     ):
                         raise
                     # Schema rejection ran no business operation; repair via the same scoped gateway.
-                    trace.emit(
-                        "model.fallback.recorded",
-                        {"error_code": error.code, "next_action": "delegate_to_codex"},
+                    result = self._fallback_to_codex(
+                        job, payload, ctx, trace, error.code
                     )
-                    result = self.codex(job, payload, ctx, trace)
                     break
                 history.append({"tool": decision.tool, "result": observation})
                 continue
             if requested - executed:
                 if not self.settings.codex_enabled:
                     raise ServiceError(422, "requested_tool_not_executed")
-                trace.emit(
-                    "model.fallback.recorded",
-                    {
-                        "error_code": "requested_tool_not_executed",
-                        "next_action": "delegate_to_codex",
-                    },
+                result = self._fallback_to_codex(
+                    job, payload, ctx, trace, "requested_tool_not_executed"
                 )
-                result = self.codex(job, payload, ctx, trace)
                 break
             if payload["kind"] == "document_question":
-                # Preserve the source-excerpt contract instead of trusting ungrounded text.
-                evidence = next(
-                    (
-                        item["result"]["evidence"]
-                        for item in history
-                        if item["tool"] == "knowledge_search"
-                    ),
-                    None,
-                )
-                if evidence is None:
-                    evidence = tools.call(
-                        "knowledge_search", {"query": payload["question"]}
-                    )["evidence"]
-                result = {
-                    "answer": evidence[0]["text"]
-                    if evidence
-                    else "Không đủ thông tin trong tài liệu được phép truy cập.",
-                    "citations": [evidence[0]["citation"]] if evidence else [],
-                    "records": [],
-                    "pages": [],
-                    **(
-                        {"answer_mode": "source_excerpt"}
-                        if evidence
-                        else {"_needs_input": True}
-                    ),
-                }
+                result = self._document_question_result(payload, history, tools)
             else:
                 result = {
                     "answer": decision.answer,
@@ -255,6 +220,46 @@ class Execution:
             job["model_digest"] = None
         self.samples.collect(job, payload, ctx, result)
         return result
+
+    def _fallback_to_codex(
+        self, job, payload, ctx, trace, error_code, reset_stream=False
+    ):
+        """Record fallback reason, optionally reset stream, and delegate to Codex."""
+        if reset_stream:
+            self.streams.publish(job["request_pk"], "answer_reset", {})
+        trace.emit(
+            "model.fallback.recorded",
+            {"error_code": error_code, "next_action": "delegate_to_codex"},
+        )
+        return self.codex(job, payload, ctx, trace)
+
+    def _document_question_result(self, payload, history, tools):
+        """Preserve the source-excerpt contract instead of trusting ungrounded text."""
+        evidence = next(
+            (
+                item["result"]["evidence"]
+                for item in history
+                if item["tool"] == "knowledge_search"
+            ),
+            None,
+        )
+        if evidence is None:
+            evidence = tools.call(
+                "knowledge_search", {"query": payload["question"]}
+            )["evidence"]
+        return {
+            "answer": evidence[0]["text"]
+            if evidence
+            else "Không đủ thông tin trong tài liệu được phép truy cập.",
+            "citations": [evidence[0]["citation"]] if evidence else [],
+            "records": [],
+            "pages": [],
+            **(
+                {"answer_mode": "source_excerpt"}
+                if evidence
+                else {"_needs_input": True}
+            ),
+        }
 
     def codex(self, job, payload, ctx, trace):
         """Delegate one complex request with scoped MCP and answer-only streaming.
