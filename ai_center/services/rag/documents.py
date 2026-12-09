@@ -19,7 +19,7 @@ from uuid import UUID,uuid5,NAMESPACE_URL
 import pypdfium2 as pdfium
 from ai_center.auth import require
 from ai_center.models.schemas import ServiceError,reference_time
-from ai_center.services.inference import make_prompt,language
+from ai_center.services.adapters.inference import make_prompt,language
 
 STOPWORDS=set('how many what which is are the a an of for in to does do can please according have days day bao nhieu ngay la cua theo cho o co nao hay vui long va tai lieu duoc so'.split())
 
@@ -195,7 +195,7 @@ class Documents:
                     rowid=db.execute('INSERT INTO chunk_fts(text) VALUES(?)',(folded(text),)).lastrowid
                     db.execute('INSERT INTO chunks VALUES(?,?,?,?,?,?)',(str(uuid5(UUID(version_id),f'{page}:{sequence}')),version_id,f'page {page}',sequence,text,rowid))
             if self.store.settings.qdrant_url:
-                from ai_center.services.vector_store import Vectors
+                from ai_center.services.rag.vector_store import Vectors
                 Vectors(self).index(version_id,ctx['tenant_id'],job['deadline_at'])
             with self.store.connect() as db:
                 db.execute('BEGIN IMMEDIATE')

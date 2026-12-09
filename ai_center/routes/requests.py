@@ -4,7 +4,7 @@ from fastapi import Depends, Request, UploadFile, File, Form
 from fastapi.responses import StreamingResponse
 from ai_center.models.schemas import ServiceError, Invoke
 from ai_center.auth import require
-from ai_center.services.worker import check_resources
+from ai_center.services.orchestration.worker import check_resources
 import json
 import time
 import asyncio
@@ -53,7 +53,7 @@ def build_router(app):
                 and not settings.workflow_enabled
                 and body.kind in ("answer", "document_question")
             ):
-                from ai_center.services.inference import make_prompt
+                from ai_center.services.adapters.inference import make_prompt
 
                 app.state.engine.validate_prompt(make_prompt(body.question))
             audit.guard()

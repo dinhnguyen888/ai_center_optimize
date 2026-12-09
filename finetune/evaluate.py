@@ -21,8 +21,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ai_center.models.schemas import Decision, ServiceError
-from ai_center.services.inference import Inference
-from ai_center.services.tools import DEFINITIONS, definitions_for_roles
+from ai_center.services.adapters.inference import Inference
+from ai_center.services.tools.tools import DEFINITIONS, definitions_for_roles
 from ai_center.settings import Settings
 from finetune.dataset import (
     ROLES,

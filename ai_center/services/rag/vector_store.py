@@ -9,7 +9,7 @@ import json
 import time
 from urllib.request import ProxyHandler, Request, build_opener
 
-from ai_center.services.embeddings import embed
+from ai_center.services.rag.embeddings import embed
 from ai_center.models.schemas import ServiceError
 
 

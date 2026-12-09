@@ -397,7 +397,7 @@ class Tools:
             seconds = self.job["deadline_at"] - time.time()
             if name == "knowledge_search":
                 if self.settings.qdrant_url:
-                    from ai_center.services.vector_store import Vectors
+                    from ai_center.services.rag.vector_store import Vectors
 
                     rows = Vectors(self.documents).search(
                         self.ctx,

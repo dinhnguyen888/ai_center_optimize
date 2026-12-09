@@ -9,13 +9,13 @@ import time
 from dataclasses import asdict
 
 from ai_center.auth import require
-from ai_center.services.codex import session
+from ai_center.services.adapters.codex import session
 from ai_center.delegation import actor_context
 from ai_center.models.schemas import ServiceError
-from ai_center.services.tools import Tools
-from ai_center.services.inference import question_with_context
-from ai_center.services.trace import Trace
-from ai_center.services.training_samples import Samples
+from ai_center.services.tools.tools import Tools
+from ai_center.services.adapters.inference import question_with_context
+from ai_center.services.orchestration.trace import Trace
+from ai_center.services.tools.training_samples import Samples
 
 
 
@@ -74,43 +74,51 @@ class Execution:
             {"route": "ocr" if payload["kind"] == "ocr" else "qwen"},
         )
         if payload["kind"] == "ocr":
-            result = trace.action(
-                "ocr",
-                {"tool": "paddle_ocr"},
-                lambda action: self.ocr.extract(job, payload, ctx),
-            )
-            text = "\n".join(
-                page.get("extracted_text", "") for page in result.get("pages", [])
-            )
-            outputs = []
-            for call in payload.get("postprocess", []):
-                if set(call) != {"tool", "arguments"} or not isinstance(
-                    call["arguments"], dict
-                ):
-                    raise ServiceError(422, "invalid_postprocess")
-                arguments = {
-                    k: text if v == "$ocr_text" else v
-                    for k, v in call["arguments"].items()
+            return self._run_ocr_flow(job, payload, ctx, trace, tools)
+        return self._run_qwen_flow(job, payload, ctx, trace, tools, remaining)
+
+    def _run_ocr_flow(self, job, payload, ctx, trace, tools):
+        """Run OCR extraction, optional postprocess tools, citation checks and sampling."""
+        result = trace.action(
+            "ocr",
+            {"tool": "paddle_ocr"},
+            lambda action: self.ocr.extract(job, payload, ctx),
+        )
+        text = "\n".join(
+            page.get("extracted_text", "") for page in result.get("pages", [])
+        )
+        outputs = []
+        for call in payload.get("postprocess", []):
+            if set(call) != {"tool", "arguments"} or not isinstance(
+                call["arguments"], dict
+            ):
+                raise ServiceError(422, "invalid_postprocess")
+            arguments = {
+                k: text if v == "$ocr_text" else v
+                for k, v in call["arguments"].items()
+            }
+            outputs.append(
+                {
+                    "tool": call["tool"],
+                    "result": tools.call(call["tool"], arguments),
                 }
-                outputs.append(
-                    {
-                        "tool": call["tool"],
-                        "result": tools.call(call["tool"], arguments),
-                    }
-                )
-            result["postprocess"] = outputs
-            result["answer"] = text
-            result["model"] = "paddle_ocr"
-            job["model_digest"] = None
-            ctx = self.context(job, payload)
-            if job.get("source_refs"):
-                result["citations"] = job["source_refs"]
-                if not self.documents.citations_allowed(
-                    ctx, payload["company_id"], result["citations"]
-                ):
-                    raise ServiceError(403, "document_access_changed")
-            self.samples.collect(job, payload, ctx, result)
-            return result
+            )
+        result["postprocess"] = outputs
+        result["answer"] = text
+        result["model"] = "paddle_ocr"
+        job["model_digest"] = None
+        ctx = self.context(job, payload)
+        if job.get("source_refs"):
+            result["citations"] = job["source_refs"]
+            if not self.documents.citations_allowed(
+                ctx, payload["company_id"], result["citations"]
+            ):
+                raise ServiceError(403, "document_access_changed")
+        self.samples.collect(job, payload, ctx, result)
+        return result
+
+    def _run_qwen_flow(self, job, payload, ctx, trace, tools, remaining):
+        """Run Qwen decision loop with tool calls and configured Codex fallback."""
         history = []
         requested = {
             item["name"]

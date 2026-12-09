@@ -1,7 +1,7 @@
 """HTTP routes for health; heavy work stays in the durable worker."""
 
 from ai_center.models.schemas import ServiceError
-from ai_center.services.worker import check_resources
+from ai_center.services.orchestration.worker import check_resources
 import os
 
 
