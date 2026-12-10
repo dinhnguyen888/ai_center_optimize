@@ -51,27 +51,20 @@ class DiscussChannel(models.Model):
             and message.author_id == channel.env.user.partner_id
         ):
             question = html2plaintext(message.body or "").strip()
-            if question or message.attachment_ids:
-                attachments = message.attachment_ids.sudo(False)
-                if attachments and (
-                    len(attachments) != 1
-                    or attachments.file_size > 10000000
-                    or attachments.mimetype
-                    not in ("application/pdf", "image/png", "image/jpeg")
-                ):
-                    raise UserError(
-                        _("Send one PDF, PNG or JPEG document up to 10 MB per message.")
-                    )
+            if message.attachment_ids:
+                raise UserError(
+                    _("AI chat does not process file attachments. Use document ingestion instead.")
+                )
+            if question:
                 stamp = message.create_date.strftime("%Y%m%dT%H%M%SZ")
                 identity = uuid5(
                     NAMESPACE_URL, f"{self.env.cr.dbname}:mail.message:{message.id}"
                 )
                 channel.env["ai.request"]._submit(
-                    question or "Extract text from this document.",
+                    question,
                     channel.id,
                     f"{stamp}_{identity}",
-                    kind="ocr" if message.attachment_ids else "answer",
-                    ocr=bool(message.attachment_ids),
+                    kind="answer",
                     source_message=message,
                     sale_order_id=channel.env.context.get("ai_sale_order_id"),
                 )

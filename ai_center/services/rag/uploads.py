@@ -1,22 +1,10 @@
-"""Private bounded inputs for OCR and administrator document ingestion.
-
-OCR extracts printed text from raster images; rasterization turns a PDF page into
-such an image. Validate signatures/page geometry before allocating raster buffers.
-Uploads remain owner scoped and are never implicitly published to the shared corpus.
-
-
-Optical character recognition (OCR) extracts printed text from page images.
-"""
-from io import BytesIO
+"""Private bounded inputs for administrator document ingestion."""
 from pathlib import Path
 import hashlib
 import json
 import os
 import time
 from uuid import uuid4
-import warnings
-import shutil
-from PIL import Image
 import pypdfium2 as pdfium
 from ai_center.auth import require
 from ai_center.models.schemas import ServiceError
@@ -25,7 +13,7 @@ from ai_center.models.schemas import ServiceError
 class Uploads:
     """Manage immutable upload metadata and private, server-selected file paths."""
     def __init__(self,store):
-        """Initialize private upload paths and globally linked OCR result tables.
+        """Initialize private upload paths and document metadata.
 
         store supplies the durable database and trusted limits. Creates the private
         working directory and foreign-key-backed metadata only; no image, PDF or
@@ -40,19 +28,15 @@ class Uploads:
               company_id TEXT NOT NULL,content_hash TEXT NOT NULL,managed_path TEXT NOT NULL,
               media_type TEXT NOT NULL,byte_size INTEGER NOT NULL,page_count INTEGER NOT NULL,
               state TEXT NOT NULL,expires_at REAL NOT NULL);
-            CREATE TABLE IF NOT EXISTS ocr_results (
-              request_pk TEXT NOT NULL REFERENCES requests(request_pk),request_id TEXT NOT NULL,
-              upload_id TEXT NOT NULL REFERENCES uploads(upload_id),page_number INTEGER NOT NULL,
-              extracted_text TEXT NOT NULL,text_boxes TEXT,recognition_scores TEXT,
-              page_status TEXT NOT NULL,warning_code TEXT,PRIMARY KEY(request_pk,page_number));''')
+            ''')
 
     def inspect(self,data,filename,allow_text=False):
-        """Validate bytes/signature/geometry and return canonical media type/page count.
+        """Validate text or PDF bytes and return canonical media type/page count.
 
         data is already size bounded; filename is used only to permit explicit text
-        ingestion by admins, never as a path. PDF uses metadata without rasterizing.
-        Image decompression bombs, encrypted/malformed PDFs and excess pages fail
-        explicitly before inference. No network URL is opened or OCR model loaded.
+        ingestion by admins, never as a path. PDF uses metadata without rasterizing;
+        image formats are not accepted. Encrypted/malformed PDFs and excess pages
+        fail explicitly before inference. No network URL or model is used.
         """
         if not data or len(data)>self.settings.max_upload_bytes:raise ServiceError(413,'upload_size_limit')
         try:
@@ -61,21 +45,8 @@ class Uploads:
                 try:
                     count=len(document)
                     if not 0<count<=self.settings.max_pages:raise ServiceError(422,'page_limit')
-                    for index in range(count):
-                        page=document[index]
-                        try:
-                            width,height=page.get_size();self.geometry(int(width*2),int(height*2))
-                        finally:page.close()
                 finally:document.close()
                 return 'application/pdf',count
-            if data.startswith(b'\x89PNG\r\n\x1a\n') or data.startswith(b'\xff\xd8\xff'):
-                with warnings.catch_warnings():
-                    warnings.simplefilter('error',Image.DecompressionBombWarning)
-                    with Image.open(BytesIO(data)) as image:
-                        self.geometry(*image.size)
-                        if getattr(image,'n_frames',1)!=1:raise ServiceError(422,'animated_image_unsupported')
-                        kind=image.format;image.verify()
-                return ('image/png' if kind=='PNG' else 'image/jpeg'),1
             if allow_text and Path(filename).suffix.lower() in ('.txt','.md'):
                 text=data.decode('utf-8')
                 if '\x00' in text:raise ValueError()
@@ -83,16 +54,6 @@ class Uploads:
         except ServiceError:raise
         except Exception:raise ServiceError(422,'invalid_or_encrypted_file') from None
         raise ServiceError(415,'unsupported_media')
-
-    def geometry(self,width,height):
-        """Reject nonpositive or excessive pixel geometry before raster allocation.
-
-        width/height are parsed file dimensions, compared with trusted per-side
-        and total-pixel settings. Returns None or raster_limit before decode/render.
-        This does not predict OCR accuracy; the child additionally bounds neural
-        detector dimensions. No file mutation, retry or model call occurs here."""
-        if min(width,height)<=0 or max(width,height)>self.settings.max_dimension or width*height>self.settings.max_pixels:
-            raise ServiceError(422,'raster_limit')
 
     def create(self,ctx,company,data,filename):
         """Persist validated private bytes and immutable metadata, returning its record.
@@ -137,7 +98,7 @@ class Uploads:
 
         upload_id is a server-resolved immutable identifier. Reads only its managed
         path, unlinks the working file if present and marks metadata consumed. It
-        never publishes to the corpus or deletes OCR receipt text. IO errors remain
+        never publishes to the corpus or deletes durable receipt data. IO errors remain
         explicit for maintenance retry; ownership is checked before invocation."""
         with self.store.connect() as db:
             row=db.execute('SELECT managed_path FROM uploads WHERE upload_id=?',(upload_id,)).fetchone()
@@ -154,7 +115,5 @@ class Uploads:
         with self.store.connect() as db:
             rows=db.execute("SELECT upload_id FROM uploads u WHERE state!='consumed' AND (expires_at<=? OR EXISTS(SELECT 1 FROM requests r WHERE json_extract(r.payload,'$.upload_id')=u.upload_id AND r.state IN ('succeeded','needs_input','denied','failed','timed_out')))",(time.time(),)).fetchall()
         for row in rows:self.consume(row['upload_id'])
-        for path in self.settings.data_dir.glob('ocr-*'):
-            if path.is_dir() and path.stat().st_mtime<time.time()-86400:shutil.rmtree(path)
         for path in self.directory.iterdir():
             if path.is_file() and path.stat().st_mtime<time.time()-86400:path.unlink(missing_ok=True)

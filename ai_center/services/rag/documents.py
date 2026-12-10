@@ -5,9 +5,6 @@ FTS5 is SQLite's lexical full-text index, not an authorization mechanism. Active
 version/grant joins happen before text enters Python or the prompt. Extractive
 validation permits quoted source facts, falling back to an explicitly labeled
 source excerpt when small-model output is unsupported. No text grants tool access.
-
-
-Optical character recognition (OCR) extracts printed text from page images.
 """
 import os
 from pathlib import Path
@@ -36,14 +33,14 @@ def folded(value):
 
 class Documents:
     """Manage corpus lifecycle and current grants without a retrieval/result cache."""
-    def __init__(self,store,uploads,ocr,engine):
+    def __init__(self,store,uploads,engine):
         """Initialize versioned metadata/FTS tables and private managed corpus storage.
 
-        Dependencies are existing durable store/upload/OCR/model coordinators; tests
-        can omit unused inference dependencies. No corpus or model is loaded here.
+        Dependencies are existing durable store/upload/model coordinators. No
+        corpus or model is loaded here.
         SQLite initialization failure aborts startup instead of exposing partial data.
         """
-        self.store,self.uploads,self.ocr,self.engine=store,uploads,ocr,engine
+        self.store,self.uploads,self.engine=store,uploads,engine
         self.path=store.settings.data_dir/'corpus';self.path.mkdir(mode=0o700,exist_ok=True)
         with store.connect() as db:
             db.executescript('''CREATE TABLE IF NOT EXISTS knowledge_documents (
@@ -120,15 +117,15 @@ class Documents:
             document_id=str(uuid5(NAMESPACE_URL,'\0'.join((ctx['tenant_id'],ctx['subject_id'],body['request_id']))))
         return dict(request_id=body['request_id'],kind='ingest',company_id=body['company_id'],upload_id=upload['upload_id'],
                     upload_content_hash=upload['content_hash'],document_id=document_id,title=title,grants=grants,
-                    replace=replace,language=body.get('language','auto'))
+                    replace=replace)
 
-    def pages(self,job,payload,ctx,upload):
-        """Extract bounded native text or reuse the serialized OCR coordinator.
+    def pages(self,upload):
+        """Extract bounded native text from a text file or searchable PDF.
 
-        Returns one exact text string per page. Text PDFs retain native text;
-        scanned/mixed PDFs use OCR for otherwise empty pages. Per-page character
-        limits prevent compressed PDF text from creating unbounded strings. Empty
-        or unreadable pages reject publication instead of indexing partial content.
+        Returns one exact text string per page. Scanned PDFs and unsupported media
+        are rejected rather than sent to a recognizer. Per-page character limits
+        prevent compressed PDF text from creating unbounded strings. Empty or
+        unreadable pages reject publication instead of indexing partial content.
         """
         if upload['media_type'].startswith('text/'):
             texts=[Path(upload['managed_path']).read_text()]
@@ -142,11 +139,8 @@ class Documents:
                         texts.append(textpage.get_text_range())
                     finally:textpage.close();page.close()
             finally:document.close()
-            if any(not t.strip() for t in texts):
-                pages=self.ocr.extract(job,payload,ctx)['pages']
-                texts=[text if text.strip() else pages[i]['extracted_text'] for i,text in enumerate(texts)]
         else:
-            texts=[p['extracted_text'] for p in self.ocr.extract(job,payload,ctx)['pages']]
+            raise ServiceError(415,'unsupported_document')
         if not texts or any(not text.strip() for text in texts):raise ServiceError(422,'unreadable_document')
         if sum(len(t) for t in texts)>500000:raise ServiceError(422,'document_text_limit')
         return texts
@@ -171,7 +165,7 @@ class Documents:
                 db.execute('INSERT INTO knowledge_documents VALUES(?,?,?,?,?,?)',(document_id,ctx['tenant_id'],ctx['subject_id'],payload['title'],None,'staged'))
             db.execute('INSERT INTO document_versions VALUES(?,?,?,?,?,?,?,?,?)',(version_id,document_id,upload['content_hash'],str(managed),upload['media_type'],time.time(),'indexing',upload['page_count'],None))
         try:
-            texts=self.pages(job,payload,ctx,upload)
+            texts=self.pages(upload)
             shutil.copyfile(upload['managed_path'],managed);managed.chmod(0o600)
             with managed.open('rb') as source:os.fsync(source.fileno())
             directory=os.open(self.path,os.O_RDONLY|os.O_DIRECTORY)
@@ -309,7 +303,7 @@ class Documents:
             selected=row;break
         if selected is None:
             return dict(answer='Không đủ thông tin trong tài liệu được phép truy cập.' if language(payload['question'])=='vi' else 'Insufficient evidence in accessible documents.',
-                        citations=[],records=[],pages=[],answer_mode='abstention',_needs_input=True)
+                        citations=[],records=[],answer_mode='abstention',_needs_input=True)
         job['model_digest']=self.store.settings.model_digest
         self.store.stage(job,'document_inference')
         result=self.engine.answer(payload['question'],selected['text'],job['deadline_at']-time.time())

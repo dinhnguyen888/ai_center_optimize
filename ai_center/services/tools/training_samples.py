@@ -75,12 +75,8 @@ class Samples:
                 "records": result.get("records", []),
                 "model_id": result.get("model", self.settings.model),
                 "model_digest": job.get("model_digest"),
-                "classifier_model": None
-                if payload["kind"] == "ocr"
-                else self.settings.model,
-                "classifier_digest": None
-                if payload["kind"] == "ocr"
-                else self.settings.model_digest,
+                "classifier_model": self.settings.model,
+                "classifier_digest": self.settings.model_digest,
                 "prompt_version": "workflow-v2",
             }
         )
@@ -173,7 +169,7 @@ class Samples:
         require(ctx, "dataset_admin")
         from ai_center.services.rag.documents import Documents
 
-        documents = Documents(self.store, None, None, None)
+        documents = Documents(self.store, None, None)
         rows = self.list(ctx, "approved")
         records = []
         for row in rows:

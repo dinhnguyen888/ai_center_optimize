@@ -2,10 +2,7 @@
 
 An outbox preserves events until export succeeds. Events append to bounded hourly JSONL files before their database
 copy is removed. Crash replay may repeat an event ID; operators deduplicate by that
-ID, without an unbounded database copy. Only server-owned metadata is exported; prompts/OCR text stay private.
-
-
-Optical character recognition (OCR) extracts printed text from page images.
+ID, without an unbounded database copy. Only server-owned metadata is exported; prompts stay private.
 """
 import os
 import threading

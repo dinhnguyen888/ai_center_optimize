@@ -38,7 +38,7 @@ def build_router(app):
 
     @router.post("/api/v1/documents", status_code=202)
     def ingest_document(body: DocumentIngest, request: Request, ctx=Depends(context)):
-        """Queue explicit administrator ingestion; OCR uploads are never implicitly shared.
+        """Queue explicit administrator ingestion; uploads are never implicitly shared.
 
         body carries a client reference, owned upload, title and explicit grants;
         ctx supplies current server-owned authority. Returns identifiers after

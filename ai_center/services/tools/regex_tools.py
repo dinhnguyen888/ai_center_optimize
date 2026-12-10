@@ -1,4 +1,4 @@
-"""Named deterministic extraction tools shared by AI and OCR workflows.
+"""Named deterministic extraction tools used by AI workflows.
 
 Regular expressions extract identifiers without asking a model to invent them.
 Only reviewed operator rules are accepted; patterns never come from model text.

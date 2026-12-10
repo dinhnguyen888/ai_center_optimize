@@ -44,43 +44,11 @@ class AIChatController(http.Controller):
             for row in reversed(rows)
         ]
 
-    @http.route("/ai_intergration/upload", type="http", auth="user", methods=["POST"])
-    def upload(self, **kwargs):
-        """Relay one bounded document with current-user credentials and normal CSRF.
-
-        Uploaded bytes are forwarded only to the configured AI base URL, never a
-        caller URL. The upload remains owned by this actor/company on AI service.
-        """
-        bridge = request.env["ai.service"]
-        config = bridge._configuration()
-        document = request.httprequest.files.get("file")
-        if not document:
-            return request.make_json_response({"error": "file_required"}, status=422)
-        data = document.read(10000001)
-        if len(data) > 10000000:
-            return request.make_json_response({"error": "file_too_large"}, status=413)
-        try:
-            response = requests.post(
-                config["url"].rstrip("/") + "/api/v1/uploads",
-                headers=bridge._headers(config),
-                data={"company_id": str(request.env.company.id)},
-                files={"file": (document.filename, data, document.content_type)},
-                timeout=(5, 30),
-            )
-            response.raise_for_status()
-            return request.make_json_response(response.json(), status=201)
-        except (requests.RequestException, ValueError):
-            return request.make_json_response(
-                {"error": "upload_unavailable"}, status=503
-            )
-
     @http.route("/ai_intergration/chat", type="json", auth="user", methods=["POST"])
-    def submit(
-        self, question, channel_id, reference, kind="answer", ocr=False, upload_id=None
-    ):
+    def submit(self, question, channel_id, reference, kind="answer"):
         """Queue a current-user request through the private model bridge."""
         return request.env["ai.request"]._submit(
-            question, channel_id, reference, kind, ocr, upload_id
+            question, channel_id, reference, kind
         )
 
     @http.route(

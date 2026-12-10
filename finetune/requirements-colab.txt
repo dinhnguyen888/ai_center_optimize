@@ -1,4 +1,4 @@
-# Colab GPU training only; never install these in the CPU API/OCR venvs.
+# Colab GPU training only; never install these in the CPU API venv.
 # TRL 1.15 requires datasets >=4.7; Unsloth requires datasets <5.
 unsloth==2026.12.3
 unsloth-zoo==2026.12.2

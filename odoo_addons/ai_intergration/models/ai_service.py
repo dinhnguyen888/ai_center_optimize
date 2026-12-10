@@ -125,26 +125,3 @@ class AIService(models.AbstractModel):
             ) from None
         except (requests.RequestException, ValueError):
             raise AIServiceError(_("The AI service is unavailable.")) from None
-
-    @api.model
-    def _upload(self, filename, data, mimetype):
-        """Upload one permitted bounded document to the configured AI service only."""
-        if len(data) > 10000000:
-            raise UserError(_("The OCR document is too large."))
-        config = self._configuration()
-        try:
-            response = requests.post(
-                config["url"].rstrip("/") + "/api/v1/uploads",
-                headers=self._headers(config),
-                data={"company_id": str(self.env.company.id)},
-                files={"file": (filename, data, mimetype)},
-                timeout=(5, 30),
-            )
-            response.raise_for_status()
-            return response.json()
-        except requests.HTTPError as error:
-            raise AIServiceError(
-                _("The OCR document was rejected."), error.response.status_code
-            ) from None
-        except (requests.RequestException, ValueError):
-            raise AIServiceError(_("The OCR document could not be uploaded.")) from None

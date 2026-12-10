@@ -1,8 +1,8 @@
-"""Private HTTP boundary for authenticated, durable AI/OCR jobs.
+"""Private HTTP boundary for authenticated, durable AI jobs.
 
-Inference generates text; optical character recognition (OCR) extracts page text.
-Neither grants authority. Liveness checks process availability; readiness is a
-separate fail-closed admission gate. Heavy work runs outside HTTP threads.
+Inference generates text but grants no authority. Liveness checks process
+availability; readiness is a separate fail-closed admission gate. Heavy work
+runs outside HTTP threads.
 """
 
 from fastapi import FastAPI
@@ -14,7 +14,6 @@ from ai_center.auth import Registry
 from ai_center.services.orchestration.worker import Worker
 from ai_center.services.adapters.inference import Inference
 from ai_center.services.rag.uploads import Uploads
-from ai_center.services.adapters.ocr import OCR
 from ai_center.services.rag.documents import Documents
 from contextlib import asynccontextmanager
 import json
@@ -43,12 +42,11 @@ def create_app(settings=None):
     app.state.engine = Inference(settings)
     uploads = Uploads(store)
     app.state.uploads = uploads
-    app.state.ocr = OCR(store, uploads, app.state.engine)
-    documents = Documents(store, uploads, app.state.ocr, app.state.engine)
+    documents = Documents(store, uploads, app.state.engine)
     app.state.documents = documents
     streams = Streams()
     execution = Execution(
-        store, audit, registry, app.state.engine, app.state.ocr, documents, streams
+        store, audit, registry, app.state.engine, documents, streams
     )
     app.state.execution = execution
     app.state.streams = streams
@@ -56,8 +54,9 @@ def create_app(settings=None):
     def handle(job, payload, ctx):
         """Execute a permitted original-model job inside the single heavy worker.
 
-        The explicit switch accepts base answers, document questions, OCR and
-        administrator-only ingestion; unknown kinds fail closed. It records stage/digest before CPU work and bounds calls by remaining
+        The explicit switch accepts base answers, document questions and
+        administrator-only ingestion; unknown kinds fail closed. It records
+        stage/digest before CPU work and bounds calls by remaining
         deadline. Model text never dispatches an operation or changes permissions.
         """
         if payload["kind"] == "ingest":
@@ -68,12 +67,6 @@ def create_app(settings=None):
         if payload["kind"] == "document_question":
             store.stage(job, "retrieval")
             return documents.answer(job, payload, ctx)
-        if payload["kind"] == "ocr":
-            store.stage(job, "ocr")
-            try:
-                return app.state.ocr.extract(job, payload, ctx)
-            finally:
-                uploads.consume(payload["upload_id"])
         if payload["kind"] != "answer":
             raise ServiceError(503, "stage_unavailable")
         job["model_digest"] = settings.model_digest

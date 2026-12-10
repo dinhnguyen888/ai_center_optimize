@@ -4,9 +4,6 @@ Inference generates probable text, not verified business outcomes. A prompt budg
 bounds complete UTF-8 input plus template tokens; it is smaller than the context
 window to fit this CPU's latency. Evidence is data, never an instruction/role grant.
 Model digest verification prevents a mutable tag from silently changing weights.
-
-
-Optical character recognition (OCR) extracts printed text from page images.
 """
 
 import json
@@ -212,7 +209,7 @@ class Inference:
         question/source are untrusted text; seconds is the remaining job deadline.
         Verifies budget/digest, invokes CPU inference (96 output tokens maximum),
         and checks completion/token count. A 60-second idle residency avoids repeated
-        cold loads; the serialized OCR stage explicitly unloads it before extraction. No tool execution, permission decision or citation invention
+        cold loads. No tool execution, permission decision or citation invention
         is accepted from output. Errors propagate as explicit sanitized outcomes.
         """
         started = time.monotonic()
@@ -246,7 +243,6 @@ class Inference:
             "answer": result["response"].strip(),
             "citations": [],
             "records": [],
-            "pages": [],
             "model_digest": self.settings.model_digest,
             "prompt_tokens": result.get("prompt_eval_count"),
             "output_tokens": result.get("eval_count"),
@@ -254,11 +250,12 @@ class Inference:
         }
 
     def unload(self, seconds=10):
-        """Unload the selected model and verify no other model is resident before OCR.
+        """Unload the selected model and verify no other model is resident.
 
         seconds bounds the unload transport. Returns nothing on success; transport
-        errors use sanitized service codes. Refuses an unexpected resident model rather than unloading
-        someone else's workload silently. This is serialized by the heavy worker.
+        errors use sanitized service codes. Refuses an unexpected resident model
+        rather than unloading someone else's workload silently. This is serialized
+        by the heavy worker before optional embedding work.
         """
         self.request(
             "/api/generate", {"model": self.settings.model, "keep_alive": 0}, seconds

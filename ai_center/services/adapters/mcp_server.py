@@ -2,7 +2,7 @@
 
 MCP means Model Context Protocol. The parent writes a private context file with
 server-owned settings/job metadata. Each tool call reloads current authorization
-and uses the same durable trace and tool gateway as Qwen and OCR workflows.
+and uses the same durable trace and tool gateway as Qwen workflows.
 """
 
 import argparse
@@ -43,7 +43,6 @@ def main():
     trace = Trace(app.state.store, app.state.audit, job)
     gateway = Tools(
         app.state.documents,
-        app.state.ocr,
         trace,
         execution.context(job, payload),
         job,

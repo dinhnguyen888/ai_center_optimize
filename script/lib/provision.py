@@ -1,7 +1,7 @@
 """Private installer state, model acquisition and service configuration.
 
-Qwen runs local inference, PaddleOCR runs verified exported neural graphs, and
-Qdrant stores vectors for retrieval-augmented generation (RAG). Installation never
+Qwen runs local inference and Qdrant stores vectors for retrieval-augmented
+generation (RAG). Installation never
 starts training, enables sample collection, or treats model output as authority.
 """
 
@@ -16,7 +16,6 @@ import re
 import secrets
 import shutil
 import subprocess
-import urllib.request
 
 REPO = Path(__file__).resolve().parents[2]
 CONFIG = Path("/etc/ai-center/deployment.json")
@@ -217,64 +216,6 @@ def own(path):
     path.chmod(0o700 if path.is_dir() else 0o600)
 
 
-def download(url, path, digest):
-    """Acquire a pinned public artifact atomically and verify its SHA-256."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
-        return
-    temp = path.with_suffix(".download")
-    with urllib.request.urlopen(url, timeout=120) as source, temp.open("wb") as output:
-        shutil.copyfileobj(source, output)
-    if hashlib.sha256(temp.read_bytes()).hexdigest() != digest:
-        temp.unlink()
-        raise ValueError("Public model artifact hash mismatch")
-    temp.replace(path)
-
-
-def assets():
-    """Install pinned PaddleOCR graphs and dictionaries, never input documents."""
-    manifest = json.loads((REPO / "ai_center/config/ocr-models.json").read_text())
-    sources = {
-        "detector": ("PP-OCRv5_mobile_det", "e6f4fa85f00e168c862bc462aebca69eef9b3d3d"),
-        "en": ("en_PP-OCRv5_mobile_rec", "3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b"),
-        "latin": (
-            "latin_PP-OCRv5_mobile_rec",
-            "89d3a50e2c27e2e7cceeab0e944c25c807d5db4f",
-        ),
-    }
-    for entry in manifest["files"]:
-        path = Path(entry["path"])
-        if path.parent.name in sources:
-            name, revision = sources[path.parent.name]
-            url = f"https://huggingface.co/PaddlePaddle/{name}_onnx/resolve/{revision}/{path.name}"
-            download(url, path, entry["sha256"])
-    subprocess.run(
-        [
-            str(PREFIX / "ocr-venv/bin/python"),
-            str(REPO / "script/lib/prepare-vietnamese-recognizer.py"),
-            "--output-dir",
-            str(PREFIX / "models/vi"),
-        ],
-        check=True,
-    )
-    for entry in manifest["files"]:
-        path = Path(entry["path"])
-        # Provenance/YAML are deterministic generated metadata; graph/charset hashes stay pinned.
-        if path.parent.name == "vi" and path.name in (
-            "inference.yml",
-            "provenance.json",
-        ):
-            entry.update(
-                sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
-                bytes=path.stat().st_size,
-            )
-        if hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
-            raise ValueError("Installed OCR asset hash mismatch")
-    (PREFIX / "models/ocr-models.json").write_text(
-        json.dumps(manifest, indent=2) + "\n"
-    )
-
-
 def runtime(config):
     """Create conservative base-model budgets and service units without training."""
     account = pwd.getpwnam("ai-center")
@@ -321,8 +262,6 @@ def runtime(config):
         AI_DATA_DIR=STATE,
         AI_REGISTRY=STATE / "clients.json",
         AI_PROMPT_BUDGET=budget,
-        AI_OCR_MANIFEST=PREFIX / "models/ocr-models.json",
-        AI_OCR_PYTHON=PREFIX / "ocr-venv/bin/python",
         AI_OLLAMA_URL="http://127.0.0.1:11434",
         AI_MODEL="qwen2.5:0.5b-instruct",
         AI_WORKFLOW_ENABLED="true",
@@ -390,7 +329,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "step",
-        choices=["init", "prefix", "odoo", "database", "assets", "runtime", "bridge"],
+        choices=["init", "prefix", "odoo", "database", "runtime", "bridge"],
     )
     step = parser.parse_args().step
     if os.geteuid() != 0:
@@ -406,8 +345,6 @@ def main():
         configure_odoo(config)
     elif step == "database":
         print(config["database"])
-    elif step == "assets":
-        assets()
     elif step == "runtime":
         runtime(config)
     elif step == "bridge":

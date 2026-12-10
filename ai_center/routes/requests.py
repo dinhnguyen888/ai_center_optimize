@@ -41,11 +41,6 @@ def build_router(app):
         payload = body.model_dump()
         if ctx.get("actor_proof"):
             payload["_actor_proof"] = ctx["actor_proof"]
-        if body.upload_id:
-            upload = uploads.get(ctx, body.upload_id, require_working=False)
-            if upload["company_id"] != body.company_id:
-                raise ServiceError(403, "forbidden")
-            payload["upload_content_hash"] = upload["content_hash"]
         row = store.replay(ctx, payload)
         if row is None:
             if (
@@ -71,7 +66,7 @@ def build_router(app):
     ):
         """Accept bounded private bytes after current identity/company validation.
 
-        No OCR/model call occurs. New uploads cannot enter the shared corpus
+        No model call occurs. New uploads cannot enter the shared corpus
         implicitly. Actual signatures override caller MIME/filename claims.
         """
         require(ctx, "service_user", company_id)

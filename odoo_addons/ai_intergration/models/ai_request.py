@@ -85,23 +85,20 @@ class AIRequest(models.Model):
         channel_id,
         reference,
         kind="answer",
-        ocr=False,
-        upload_id=None,
         source_message=None,
         sale_order_id=None,
     ):
         """Create an owned mapping and queue one AI job; role/company are server-owned.
 
-        Inputs are bounded plain text and the canonical chat ID. The caller may
-        request OCR only with its AI upload reference. No model is called inside
-        Odoo and no business write occurs here. Remote errors abort this transaction.
+        Inputs are bounded plain text and the canonical chat ID. No model is called
+        inside Odoo and no business write occurs here. Remote errors abort this transaction.
         """
         if not self.env.user.has_group("base.group_user"):
             raise AccessError(_("Only internal users can use AI."))
         if (
             not isinstance(question, str)
             or len(question) > 4000
-            or (not question.strip() and not ocr)
+            or not question.strip()
         ):
             raise UserError(_("Enter an AI question of at most 4000 characters."))
         canonical = self.env["discuss.channel"].get_ai_chat()
@@ -122,10 +119,7 @@ class AIRequest(models.Model):
             "kind": kind,
             "company_id": str(self.env.company.id),
             "question": question,
-            "ocr": bool(ocr),
         }
-        if upload_id:
-            payload["upload_id"] = upload_id
         if sale_order_id is not None:
             if type(sale_order_id) is not int or sale_order_id <= 0:
                 raise UserError(_("Invalid sale order context."))
@@ -161,7 +155,7 @@ class AIRequest(models.Model):
                 "user_id": self.env.uid,
                 "company_id": self.env.company.id,
                 "channel_id": canonical,
-                "question": question or "[OCR]",
+                "question": question,
                 "payload_hash": fingerprint,
                 "state": receipt["state"],
                 "source_message_id": source_message.id if source_message else False,
@@ -235,9 +229,9 @@ class AIRequest(models.Model):
     def _dispatch(self):
         """Admit an owned local outbox after its source message transaction committed.
 
-        The caller holds a row lock and has checked owner/company access. OCR
-        upload is committed in a separate phase so admission retries retain the
-        same upload ID and payload. All remote calls use the real human actor.
+        The caller holds a row lock and has checked owner/company access. Admission
+        retries retain the same request ID and payload. All remote calls use the
+        real human actor.
         """
         self.ensure_one()
         payload = json.loads(self.request_payload)
@@ -249,23 +243,6 @@ class AIRequest(models.Model):
             )
             super().write({"state": receipt["state"]})
             return receipt
-        if payload["kind"] == "ocr" and not payload.get("upload_id"):
-            attachments = self.source_message_id.attachment_ids
-            if len(attachments) != 1:
-                raise AIServiceError(_("Send one OCR document per message."), 422)
-            attachment = attachments.sudo(False)
-            try:
-                attachment.check_access("read")
-            except AccessError:
-                raise AIServiceError(
-                    _("The OCR document is no longer accessible."), 403
-                ) from None
-            upload = self.env["ai.service"]._upload(
-                attachment.name, attachment.raw, attachment.mimetype
-            )
-            payload["upload_id"] = upload["upload_id"]
-            super().write({"request_payload": json.dumps(payload)})
-            return {"state": "pending_dispatch"}
         receipt = self.env["ai.service"]._call("POST", "/api/v1/ai/invoke", payload)
         super().write({"state": receipt["state"]})
         return receipt

@@ -1,11 +1,8 @@
-"""Public request validation for model inference, OCR and grounded answers.
+"""Public request validation for model inference and grounded answers.
 
-Inference generates text; OCR extracts printed characters; grounded answers use
-retrieved evidence. These kinds never select a Python function or Odoo method.
+Inference generates text; grounded answers use retrieved evidence. These kinds
+never select a Python function or Odoo method.
 Client references name owner-scoped receipts, not globally unique foreign keys.
-
-
-Optical character recognition (OCR) extracts printed text from page images.
 """
 
 from datetime import UTC, datetime
@@ -34,14 +31,11 @@ class Invoke(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     request_id: str = Field(max_length=60)
-    kind: Literal["answer", "document_question", "ocr", "operation"]
+    kind: Literal["answer", "document_question", "operation"]
     company_id: str = Field(min_length=1, max_length=100)
     question: str = Field(default="", max_length=4000)
     sale_order_id: int | None = Field(default=None, gt=0, strict=True)
-    upload_id: str | None = None
     language: Literal["auto", "en", "vi"] = "auto"
-    postprocess: list[dict] = Field(default_factory=list, max_length=4)
-    ocr: bool = False
     operation_id: str | None = None
     values: dict | None = None
 
@@ -53,17 +47,11 @@ class Invoke(BaseModel):
         calls occur. Business operation rejection happens at the API boundary.
         """
         reference_time(self.request_id)
-        if self.ocr:
-            self.kind = "ocr"
         if (
             self.kind in ("answer", "document_question", "operation")
             and not self.question.strip()
         ):
             raise ValueError("question required")
-        if self.kind == "ocr" and not self.upload_id:
-            raise ValueError("upload_id required")
-        if self.postprocess and self.kind != "ocr":
-            raise ValueError("postprocess is only supported for OCR")
         if self.kind != "operation" and (
             self.operation_id is not None or self.values is not None
         ):
@@ -107,7 +95,6 @@ class DocumentIngest(BaseModel):
     company_id: str = Field(min_length=1, max_length=100)
     title: str | None = Field(default=None, max_length=200)
     grants: list[Grant] | None = None
-    language: Literal["auto", "en", "vi"] = "auto"
 
 
 class DocumentAccess(BaseModel):

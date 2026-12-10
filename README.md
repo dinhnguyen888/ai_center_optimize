@@ -11,11 +11,11 @@ ai_center/
   middleware.py         # Bearer, giới hạn request và xử lý lỗi
   settings.py           # Đọc và kiểm tra cấu hình AI_*
   routes/               # HTTP: requests, documents, samples, health
-  services/             # Qwen, Codex, OCR, RAG, MCP, queue và audit
+  services/             # Qwen, Codex, RAG, MCP, queue và audit
   models/               # Pydantic schemas, SQLite store và migrations
-  config/               # Cấu hình mẫu, manifest OCR
+  config/               # Cấu hình mẫu
   systemd/              # Service unit mẫu
-  requirements*.txt     # Thư viện API và OCR
+  requirements.txt      # Thư viện API
   docs/                 # Tài liệu và báo cáo cũ, được Git ignore
 finetune/
   nightly.py            # Audit/sample → XML → Codex → JSONL, có checkpoint
@@ -28,7 +28,7 @@ finetune/
   colab.ipynb           # Notebook huấn luyện và xuất GGUF
 script/
   install-odoo.sh        # Docker + PostgreSQL + Odoo 18 + kích hoạt hai addons
-  install-ai-center.sh   # Venv, thư viện, model, Ollama, OCR, Qdrant, Codex
+  install-ai-center.sh   # Venv, thư viện, Qwen, Qdrant và Codex
   deploy.sh              # Cài và kết nối cả hai trên một VPS
   lib/                  # Helper nội bộ của installer
 ```
@@ -78,9 +78,7 @@ Installer tạo bridge riêng, API key và khóa HMAC rồi cấu hình hai chi�
 | --- | --- |
 | `/opt/ai-center/source` | Source đã cài, không chứa test hoặc tài liệu |
 | `/opt/ai-center/api-venv` | Venv của FastAPI |
-| `/opt/ai-center/ocr-venv` | Venv riêng của PaddleOCR/ONNX Runtime |
 | `/opt/ai-center/python` | Python 3.11.18 riêng, không thay Python hệ thống |
-| `/opt/ai-center/models` | Graph OCR và manifest kiểm tra SHA-256 |
 | `/opt/ai-center/codex` | Codex CLI 0.144.1 |
 | `/opt/ai-center/qdrant` | Qdrant 1.20.3 |
 | `/var/lib/ai-center/production` | SQLite queue/audit, upload, sample và trạng thái job |
@@ -91,7 +89,9 @@ Installer tạo bridge riêng, API key và khóa HMAC rồi cấu hình hai chi�
 
 PostgreSQL chỉ nghe loopback cổng `55432`; AI là `8000`, Ollama `11434`, Qdrant `6333`. Odoo dùng host network để gọi AI qua loopback trên cùng máy. Không mở PostgreSQL, Ollama hoặc Qdrant ra Internet.
 
-Ba service AI là `ollama`, `ai-center-qdrant` và `ai-center-base@production`. Installer dùng `requirements.txt` và `requirements-ocr.txt` với constraint đã pin; không cài thư viện test vào production.
+Ba service AI là `ollama`, `ai-center-qdrant` và `ai-center-base@production`. Installer chỉ cài dependencies cần thiết cho API; không cài OCR hoặc thư viện test vào production.
+
+Odoo chat xử lý câu hỏi dạng text bằng Qwen, có thể ủy quyền tác vụ phức tạp cho Codex và gọi các tool Odoo được cho phép. RAG tài liệu vẫn hoạt động qua ingestion riêng: chấp nhận TXT/Markdown và PDF có text; ảnh và PDF scan không được OCR và không thể đưa vào kho cho tới khi người dùng chuyển chúng thành text.
 
 Cài lại giữ mật khẩu, registry, cấu hình AI, database và filestore. Source/addons cũ có backup trước khi thay. Bộ cài từ chối thư mục có dữ liệu nhưng thiếu marker quản lý. Đây là installer cho máy mới hoặc stack do chính nó tạo; bản VPS cũ cần chuyển cấu hình riêng trước khi dùng installer mới, để tránh đổi nhầm key hoặc đường dẫn dữ liệu.
 

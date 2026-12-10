@@ -1,8 +1,6 @@
 """HTTP routes for health; heavy work stays in the durable worker."""
 
-from ai_center.models.schemas import ServiceError
 from ai_center.services.orchestration.worker import check_resources
-import os
 
 
 from fastapi import APIRouter
@@ -32,7 +30,7 @@ def build_router(app):
         """Report readiness only when required local dependencies and headroom pass.
 
         Uses deployment settings, current private registry, calibrated prompt
-        budget, expected model digest, pinned OCR files and child executable.
+        budget and expected model digest.
         Returns ready/business-disabled flags without paths or credentials; any
         failed dependency returns a sanitized 503. No model is loaded by this check."""
         audit.guard()
@@ -40,9 +38,6 @@ def build_router(app):
         check_resources(settings)
         app.state.engine.budget()
         app.state.engine.verify()
-        app.state.ocr.manifest()
-        if not os.access(settings.ocr_python, os.X_OK):
-            raise ServiceError(503, "ocr_runtime_unavailable")
         return {
             "status": "ready",
             "business_operations": "configured" if settings.odoo_url else "disabled",
