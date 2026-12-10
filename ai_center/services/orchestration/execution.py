@@ -1,4 +1,4 @@
-"""Four-layer AI execution: OCR bypass, Qwen decisions and logged delegation.
+"""AI execution: Qwen decisions, scoped tools and logged Codex delegation.
 
 The model proposes structured actions. Deterministic code validates authority,
 records decisions, executes actions and records actual outcomes. RAG citations
@@ -23,7 +23,7 @@ from ai_center.services.tools.training_samples import Samples
 class Execution:
     """Coordinate one leased request without bypassing the existing heavy-job lock."""
 
-    def __init__(self, store, audit, registry, engine, ocr, documents, streams):
+    def __init__(self, store, audit, registry, engine, documents, streams):
         """Bind validated components; no model/process/network work runs at startup."""
         self.store, self.audit, self.registry, self.engine = (
             store,
@@ -31,7 +31,7 @@ class Execution:
             registry,
             engine,
         )
-        self.ocr, self.documents, self.streams = ocr, documents, streams
+        self.documents, self.streams = documents, streams
         self.settings = store.settings
         self.samples = Samples(store)
 
@@ -51,7 +51,7 @@ class Execution:
         return ctx
 
     def run(self, job, payload, ctx):
-        """Execute OCR directly or ask Qwen first, then follow logged decisions.
+        """Ask Qwen first, then follow logged decisions.
 
         Returns a standard result envelope. Each model/tool call shares the absolute
         job deadline. Invalid classification is recorded before configured Codex
@@ -61,7 +61,6 @@ class Execution:
         trace = Trace(self.store, self.audit, job, self.streams)
         tools = Tools(
             self.documents,
-            self.ocr,
             trace,
             ctx,
             job,
@@ -71,51 +70,9 @@ class Execution:
         remaining = lambda: job["deadline_at"] - time.time()
         trace.emit(
             "request.execution.started",
-            {"route": "ocr" if payload["kind"] == "ocr" else "qwen"},
+            {"route": "qwen"},
         )
-        if payload["kind"] == "ocr":
-            return self._run_ocr_flow(job, payload, ctx, trace, tools)
         return self._run_qwen_flow(job, payload, ctx, trace, tools, remaining)
-
-    def _run_ocr_flow(self, job, payload, ctx, trace, tools):
-        """Run OCR extraction, optional postprocess tools, citation checks and sampling."""
-        result = trace.action(
-            "ocr",
-            {"tool": "paddle_ocr"},
-            lambda action: self.ocr.extract(job, payload, ctx),
-        )
-        text = "\n".join(
-            page.get("extracted_text", "") for page in result.get("pages", [])
-        )
-        outputs = []
-        for call in payload.get("postprocess", []):
-            if set(call) != {"tool", "arguments"} or not isinstance(
-                call["arguments"], dict
-            ):
-                raise ServiceError(422, "invalid_postprocess")
-            arguments = {
-                k: text if v == "$ocr_text" else v
-                for k, v in call["arguments"].items()
-            }
-            outputs.append(
-                {
-                    "tool": call["tool"],
-                    "result": tools.call(call["tool"], arguments),
-                }
-            )
-        result["postprocess"] = outputs
-        result["answer"] = text
-        result["model"] = "paddle_ocr"
-        job["model_digest"] = None
-        ctx = self.context(job, payload)
-        if job.get("source_refs"):
-            result["citations"] = job["source_refs"]
-            if not self.documents.citations_allowed(
-                ctx, payload["company_id"], result["citations"]
-            ):
-                raise ServiceError(403, "document_access_changed")
-        self.samples.collect(job, payload, ctx, result)
-        return result
 
     def _run_qwen_flow(self, job, payload, ctx, trace, tools, remaining):
         """Run Qwen decision loop with tool calls and configured Codex fallback."""
@@ -202,7 +159,6 @@ class Execution:
                     "model": self.settings.model,
                     "citations": job.get("source_refs", []),
                     "records": [],
-                    "pages": [],
                 }
                 if decision.next_action == "ask":
                     result["_needs_input"] = True
@@ -253,7 +209,6 @@ class Execution:
             else "Không đủ thông tin trong tài liệu được phép truy cập.",
             "citations": [evidence[0]["citation"]] if evidence else [],
             "records": [],
-            "pages": [],
             **(
                 {"answer_mode": "source_excerpt"}
                 if evidence
@@ -299,7 +254,6 @@ class Execution:
             if payload["kind"] == "document_question":
                 observation = Tools(
                     self.documents,
-                    self.ocr,
                     trace,
                     ctx,
                     job,
@@ -311,7 +265,6 @@ class Execution:
                         "answer": "Không đủ thông tin trong tài liệu được phép truy cập.",
                         "citations": [],
                         "records": [],
-                        "pages": [],
                         "_needs_input": True,
                     }
                 # Do not expose unverified free-form document claims as grounded answers.
@@ -320,7 +273,6 @@ class Execution:
                     "answer": evidence["text"],
                     "citations": [evidence["citation"]],
                     "records": [],
-                    "pages": [],
                     "answer_mode": "source_excerpt",
                 }
             return {
@@ -328,7 +280,6 @@ class Execution:
                 "model": self.settings.codex_model,
                 "citations": citations,
                 "records": [],
-                "pages": [],
             }
 
         return trace.action(

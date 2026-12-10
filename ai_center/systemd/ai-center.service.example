@@ -1,7 +1,7 @@
-# One private AI/OCR instance. The installer resolves @AI_PREFIX@ and @AI_STATE_ROOT@.
-# Inference generates text; OCR extracts printed characters. Only one heavy worker runs.
+# One private AI instance. The installer resolves @AI_PREFIX@ and @AI_STATE_ROOT@.
+# Inference generates text. Only one heavy worker runs.
 [Unit]
-Description=Private base AI and OCR service (%i)
+Description=Private base AI service (%i)
 After=network.target ollama.service
 Requires=ollama.service
 
@@ -24,7 +24,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=@AI_STATE_ROOT@/%i @AI_STATE_ROOT@/.paddlex @AI_STATE_ROOT@/.cache
+ReadWritePaths=@AI_STATE_ROOT@/%i
 RestrictSUIDSGID=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 MemoryAccounting=true

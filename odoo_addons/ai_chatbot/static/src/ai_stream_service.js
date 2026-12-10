@@ -20,7 +20,6 @@ registry.category("services").add("ai_stream", {
         const phases = {
             decision: _t("Choosing the next action…"),
             codex: _t("Codex is processing…"),
-            ocr: _t("Reading the document…"),
             knowledge_search: _t("Searching permitted documents…"),
             regex_extract: _t("Extracting fields…"),
             odoo_read: _t("Reading Odoo data…"),

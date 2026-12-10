@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Install CPU AI/OCR runtimes in isolated venvs and provision their private services.
+# Install the AI API runtime and provision its private services.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 python3 "$AIC_REPO/script/lib/provision.py" prefix
 apt-get update
-apt-get install -y ca-certificates curl zstd libgl1 libglib2.0-0 libgomp1 cron
+apt-get install -y ca-certificates curl zstd cron
 if ! id ai-center >/dev/null 2>&1; then
   useradd --system --user-group --home-dir /var/lib/ai-center --shell /usr/sbin/nologin ai-center
 fi
-install -d -m 0755 /opt/ai-center/tools /opt/ai-center/models
-install -d -m 0700 -o ai-center -g ai-center /var/lib/ai-center/production /var/lib/ai-center/.cache /var/lib/ai-center/.paddlex /var/lib/ai-center/qdrant
+install -d -m 0755 /opt/ai-center/tools
+install -d -m 0700 -o ai-center -g ai-center /var/lib/ai-center/production /var/lib/ai-center/qdrant
 if [[ ! -x /opt/ai-center/tools/uv ]]; then
   curl -fsSL https://astral.sh/uv/install.sh -o /opt/ai-center/tools/install-uv.sh
   UV_INSTALL_DIR=/opt/ai-center/tools UV_NO_MODIFY_PATH=1 sh /opt/ai-center/tools/install-uv.sh
@@ -18,11 +18,9 @@ AIC_UV=/opt/ai-center/tools/uv
 export UV_PYTHON_INSTALL_DIR=/opt/ai-center/python
 "$AIC_UV" python install --no-bin 3.11.18
 AIC_PYTHON="$("$AIC_UV" python find --managed-python 3.11.18)"
-for AIC_RUNTIME in api ocr; do
-  if [[ ! -x "/opt/ai-center/$AIC_RUNTIME-venv/bin/python" ]]; then
-    "$AIC_UV" venv --python "$AIC_PYTHON" "/opt/ai-center/$AIC_RUNTIME-venv"
-  fi
-done
+if [[ ! -x /opt/ai-center/api-venv/bin/python ]]; then
+  "$AIC_UV" venv --python "$AIC_PYTHON" /opt/ai-center/api-venv
+fi
 systemctl stop ai-center-base@production.service 2>/dev/null || true
 AIC_STAGING="$(mktemp -d /opt/ai-center/source.XXXXXX)"
 trap 'if [[ -n "${AIC_STAGING:-}" && -d "$AIC_STAGING" ]]; then rmdir "$AIC_STAGING" 2>/dev/null || true; fi' EXIT
@@ -39,9 +37,7 @@ mv "$AIC_STAGING" /opt/ai-center/source
 AIC_STAGING=''
 chmod -R a+rX /opt/ai-center/source /opt/ai-center/python
 "$AIC_UV" pip install --python /opt/ai-center/api-venv/bin/python --link-mode copy \
-  -r /opt/ai-center/source/ai_center/requirements.txt -c /opt/ai-center/source/ai_center/requirements-ocr.lock
-"$AIC_UV" pip install --python /opt/ai-center/ocr-venv/bin/python --link-mode copy \
-  -r /opt/ai-center/source/ai_center/requirements-ocr.txt -c /opt/ai-center/source/ai_center/requirements-ocr.lock
+  -r /opt/ai-center/source/ai_center/requirements.txt
 if ! command -v ollama >/dev/null 2>&1; then
   curl -fsSL https://ollama.com/install.sh -o /opt/ai-center/tools/install-ollama.sh
   sh /opt/ai-center/tools/install-ollama.sh
@@ -66,7 +62,6 @@ for AIC_ATTEMPT in {1..30}; do
 done
 ollama pull qwen2.5:0.5b-instruct
 ollama pull embeddinggemma:300m-qat-q4_0
-/opt/ai-center/api-venv/bin/python "$AIC_REPO/script/lib/provision.py" assets
 install -d -m 0755 /opt/ai-center/codex/bin /opt/ai-center/qdrant
 curl -fL --retry 2 https://github.com/openai/codex/releases/download/rust-v0.144.1/codex-x86_64-unknown-linux-musl.tar.gz -o /opt/ai-center/tools/codex.tar.gz
 tar -xzf /opt/ai-center/tools/codex.tar.gz -C /opt/ai-center/codex/bin
@@ -74,7 +69,7 @@ install -m 0755 /opt/ai-center/codex/bin/codex-x86_64-unknown-linux-musl /opt/ai
 curl -fL --retry 2 https://github.com/qdrant/qdrant/releases/download/v1.20.3/qdrant-x86_64-unknown-linux-gnu.tar.gz -o /opt/ai-center/tools/qdrant.tar.gz
 tar -xzf /opt/ai-center/tools/qdrant.tar.gz -C /opt/ai-center/qdrant
 /opt/ai-center/api-venv/bin/python "$AIC_REPO/script/lib/provision.py" runtime
-chmod -R a+rX /opt/ai-center/api-venv /opt/ai-center/ocr-venv /opt/ai-center/models
+chmod -R a+rX /opt/ai-center/api-venv
 systemd-analyze verify /etc/systemd/system/ai-center-base@.service /etc/systemd/system/ai-center-qdrant.service
 systemctl daemon-reload
 systemctl enable --now ai-center-qdrant.service cron

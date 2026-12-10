@@ -1,4 +1,4 @@
-"""One permission-checked tool registry for Qwen, Codex and OCR workflows.
+"""One permission-checked tool registry for Qwen and Codex workflows.
 
 Tools are named deterministic operations, not arbitrary Python or ORM dispatch.
 Every call records requested/started/completed spans; model arguments cannot change
@@ -80,13 +80,13 @@ def definitions_for_roles(roles):
 class Tools:
     """Use current job authority for each tool, including calls made by MCP children."""
 
-    def __init__(self, documents, ocr, trace, ctx, job, payload, refresh=None):
+    def __init__(self, documents, trace, ctx, job, payload, refresh=None):
         """Bind server-owned job/context and dependencies; refresh rechecks revocation.
 
         No model or side effect starts at construction. Refresh must return the
         same current actor; missing/changed authorization fails before dispatch.
         """
-        self.documents, self.ocr, self.trace = documents, ocr, trace
+        self.documents, self.trace = documents, trace
         self.ctx, self.job, self.payload, self.refresh = ctx, job, payload, refresh
         self.settings = documents.store.settings
 

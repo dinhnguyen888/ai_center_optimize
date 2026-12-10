@@ -1,8 +1,7 @@
-"""Validated settings for bounded CPU inference and optical character recognition.
+"""Validated settings for bounded CPU inference and document retrieval.
 
 A context is the model's input/output token window; an input budget additionally
-limits CPU latency. A digest identifies immutable model contents. OCR runs in a
-separate process so its memory and lifetime can be bounded independently.
+limits CPU latency. A digest identifies immutable model contents.
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,8 +18,6 @@ class Settings:
     model: str = 'qwen2.5:0.5b-instruct'
     model_digest: str = 'a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67'
     prompt_budget: Path = Path('/var/lib/ai-center/prompt-budget.json')
-    ocr_python: str = '/opt/ai-center/ocr-venv/bin/python'
-    ocr_manifest: Path = Path('/var/lib/ai-center/ocr-models.json')
     deadline_seconds: int = 300
     queue_limit: int = 5
     min_memory_mb: int = 500
@@ -28,8 +25,6 @@ class Settings:
     min_disk_gb: int = 10
     max_upload_bytes: int = 10_000_000
     max_pages: int = 5
-    max_pixels: int = 16_000_000
-    max_dimension: int = 8000
     audit_cap_bytes: int = 1_000_000_000
     audit_days: int = 30
     worker_enabled: bool = True
@@ -64,7 +59,7 @@ class Settings:
         Returns nothing; ValueError aborts startup. Explicit test-injected low
         resource limits remain separate from production from_env floor checks."""
         for name in ('deadline_seconds', 'queue_limit', 'max_pages', 'max_upload_bytes',
-                     'max_pixels', 'max_dimension', 'audit_cap_bytes', 'audit_days'):
+                     'audit_cap_bytes', 'audit_days'):
             if getattr(self, name) <= 0:
                 raise ValueError(f'{name} must be positive')
         if not 1 <= self.max_tool_rounds <= 12 or not 1 <= self.nightly_batch_size <= 200:
@@ -104,7 +99,7 @@ class Settings:
         value=cls(**values)
         if value.min_memory_mb<500 or value.min_disk_gb<10 or value.job_memory_mb<900:
             raise ValueError('Production resource headroom cannot be lowered below the verified policy')
-        for path in (value.data_dir,value.registry,value.prompt_budget,value.ocr_manifest):
+        for path in (value.data_dir,value.registry,value.prompt_budget):
             if not path.is_absolute():raise ValueError('Private deployment paths must be absolute')
         if value.data_dir.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
             raise ValueError('Runtime state must be outside the source repository')

@@ -2,11 +2,8 @@
 
 A receipt is an owner-scoped record of an accepted job. A globally unique internal
 key links child records without confusing two clients' identical references.
-A worker lease serializes heavy inference/OCR; audit outbox rows commit together
+A worker lease serializes heavy inference; audit outbox rows commit together
 with transitions so a crash cannot acknowledge work without its required intent.
-
-
-Optical character recognition (OCR) extracts printed text from page images.
 """
 from contextlib import contextmanager
 from uuid import uuid4
@@ -70,7 +67,7 @@ class Store:
 
         Takes no user input. Commits on normal exit, rolls back on any exception
         and always closes the connection. Lock waits are bounded to five seconds.
-        Callers keep transactions short and never perform inference/OCR/network
+        Callers keep transactions short and never perform inference/network
         work while holding one, so durable admission/polling remain responsive."""
         db = sqlite3.connect(self.path, timeout=5)
         db.row_factory = sqlite3.Row
@@ -243,7 +240,7 @@ class Store:
     def cleanup(self):
         """Prune expired terminal receipts only after required audit export.
 
-        OCR child rows are removed before their parent request. Pending audit intent
+        Historical OCR result rows are removed before their parent request. Pending audit intent
         prevents deletion. Timestamped references still reject replay after pruning;
         no expired ID is treated as new work. This never touches active corpus files.
         """

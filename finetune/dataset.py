@@ -59,7 +59,7 @@ def validate_case(row):
     """Check labels against current role grants and real tool argument schemas.
 
     Unknown tools, arbitrary fields, forbidden grants and empty answers are invalid
-    labels. These checks never issue MCP, OCR, retrieval or Odoo requests.
+    labels. These checks never issue MCP, retrieval or Odoo requests.
     """
     if not row.get("id") or not row.get("question") or not row.get("group_id"):
         raise ValueError("Case identity, question and group are required")

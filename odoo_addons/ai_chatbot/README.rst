@@ -5,7 +5,8 @@ The existing OdooBot direct conversation is used in Discuss and floating chat
 windows. The AI application menu is only a shortcut to stock Discuss. Native mail
 messages preserve questions and completed bot replies; the small Thread extension
 shows ephemeral SSE progress. No custom Composer, cloned Discuss or typewriter is
-loaded. Attach one PDF/PNG/JPEG (maximum 10 MB) to request OCR directly.
+loaded. The chat accepts text questions only; document Q&A uses the AI Center's
+separate administrator ingestion and RAG endpoints.
 
 The backend keeps a local outbox linked uniquely to the source mail.message.
 Dispatch starts after the source message commits; cron reconciles pending work

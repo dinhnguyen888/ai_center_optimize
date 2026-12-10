@@ -370,14 +370,8 @@ msgstr ""
 
 #. module: ai_intergration
 #. odoo-python
-#: code:addons/ai_intergration/models/ai_request.py:0
-msgid "Send one OCR document per message."
-msgstr ""
-
-#. module: ai_intergration
-#. odoo-python
 #: code:addons/ai_intergration/models/discuss_channel.py:0
-msgid "Send one PDF, PNG or JPEG document up to 10 MB per message."
+msgid "AI chat does not process file attachments. Use document ingestion instead."
 msgstr ""
 
 #. module: ai_intergration
@@ -434,30 +428,6 @@ msgstr ""
 #. odoo-python
 #: code:addons/ai_intergration/models/ai_service.py:0
 msgid "The AI service rejected the request."
-msgstr ""
-
-#. module: ai_intergration
-#. odoo-python
-#: code:addons/ai_intergration/models/ai_service.py:0
-msgid "The OCR document could not be uploaded."
-msgstr ""
-
-#. module: ai_intergration
-#. odoo-python
-#: code:addons/ai_intergration/models/ai_request.py:0
-msgid "The OCR document is no longer accessible."
-msgstr ""
-
-#. module: ai_intergration
-#. odoo-python
-#: code:addons/ai_intergration/models/ai_service.py:0
-msgid "The OCR document is too large."
-msgstr ""
-
-#. module: ai_intergration
-#. odoo-python
-#: code:addons/ai_intergration/models/ai_service.py:0
-msgid "The OCR document was rejected."
 msgstr ""
 
 #. module: ai_intergration
