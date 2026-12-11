@@ -1,0 +1,76 @@
+@startuml AI_Center_Architecture_Clean
+title AI Center - Clean Container Architecture
+
+top to bottom direction
+skinparam shadowing false
+skinparam linetype ortho
+skinparam packageStyle rectangle
+skinparam componentStyle rectangle
+skinparam defaultFontName Arial
+skinparam nodesep 55
+skinparam ranksep 55
+skinparam ArrowColor #52657D
+skinparam packageBorderColor #7C8DA5
+skinparam rectangleBorderColor #6E8FB7
+skinparam databaseBorderColor #7768A8
+
+actor "Odoo User" as user
+
+package "ODOO / CLIENT" as client #EAF2FF {
+  rectangle "Odoo UI\nChat and document upload" as ui #FFFFFF
+  rectangle "Odoo AI Bridge\nJSON + context + access scope" as bridge #FFFFFF
+  database "Odoo Database\nSource documents and ACL" as odb #FFFFFF
+  rectangle "Client-side MCP\nBusiness tools" as mcp #D8E9FF
+}
+
+package "AI SERVER" as server #F2EDFF {
+  rectangle "AI API\nJSON boundary" as api #FFFFFF
+  rectangle "Question Router\nDeterministic routing" as router #FFFFFF
+
+  package "QUESTION PROCESSING" as questions #F8F5FF {
+    rectangle "Fine-tuned Qwen Classifier\nEasy / hard" as classifier #E4F4EA
+    rectangle "Qwen Answerer\nEasy questions" as qwen #E4F4EA
+    rectangle "Codex Executor\nHard questions" as codex #FFF0E2
+  }
+
+  package "DOCUMENT INGESTION" as ingestion #F8F5FF {
+    rectangle "OCR Tool\nInternal Qwen capability" as ocr #FFFFFF
+    rectangle "Chunk and Embed\nDocument indexing" as indexer #FFFFFF
+  }
+
+  package "RETRIEVAL" as retrieval #F8F5FF {
+    rectangle "RAG Service\nFiltered retrieval + citations" as rag #FFFFFF
+    database "Qdrant\nVectors + chunks + access metadata" as qdrant #DCD4FF
+  }
+
+  database "AI Metadata Store\nRequests and audit" as store #FFFFFF
+}
+
+user --> ui : uses
+ui --> bridge : submits request
+bridge --> odb : reads data and permissions
+mcp --> odb : uses ACL / ORM
+bridge --> api : HTTPS / JSON
+
+api --> router : routes request
+api --> store : records request
+router --> classifier : classify
+classifier --> qwen : easy
+classifier --> codex : hard
+
+bridge ..> ocr : uploads document
+ocr ..> indexer : extracted text
+indexer --> qdrant : upsert embeddings
+qwen --> rag : search knowledge
+rag --> qdrant : filtered search
+qwen --> api : answer JSON
+codex --> api : answer JSON
+api --> bridge : JSON response
+
+legend bottom
+  |= Area | Meaning |
+  | Green | Qwen components |
+  | Orange | Codex component |
+  | Purple | Vector persistence |
+endlegend
+@enduml

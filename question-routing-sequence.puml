@@ -1,0 +1,39 @@
+@startuml Question_Routing_Sequence
+title AI Center - Question Routing Sequence
+autonumber
+skinparam shadowing false
+skinparam defaultFontName Arial
+
+actor "Odoo User" as user
+participant "Odoo AI Bridge" as bridge
+participant "AI API" as api
+participant "Question Router" as router
+participant "Fine-tuned Qwen Classifier" as classifier
+participant "Qwen Answerer" as qwen
+participant "Internal OCR / RAG Tools" as tools
+database "Qdrant" as qdrant
+participant "Codex Executor" as codex
+
+user -> bridge : Ask question
+bridge -> api : POST /questions\nJSON question + context + access scope
+api -> router : Route request
+router -> classifier : Classify difficulty
+classifier --> router : difficulty + confidence
+
+alt Easy and confidence >= threshold
+  router -> qwen : Answer question
+  opt Documents or images are needed
+    qwen -> tools : Call internal OCR or RAG
+    tools -> qdrant : Filtered search by access scope
+    qdrant --> tools : Relevant chunks and metadata
+    tools --> qwen : Evidence and citations
+  end
+  qwen --> api : Answer + citations
+else Hard or low confidence
+  router -> codex : Question + JSON context\n+ classification result
+  codex --> api : Answer + structured result
+end
+
+api --> bridge : JSON response
+bridge --> user : Display answer
+@enduml
