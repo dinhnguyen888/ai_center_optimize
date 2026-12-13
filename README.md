@@ -192,6 +192,13 @@ revoked by the API.
 
 ### Router: CPU
 
+The local synthetic dataset is stored as CSV under
+`finetune/data/router-synthetic-v1/`: `train_dev.csv` for training and grouped
+development evaluation, and `test.csv` for held-out intent families. These CSVs
+are tracked in Git; the manifest, model artifacts and evaluation outputs stay
+local. `seed_templates.csv` stores the source templates separately;
+train on the expanded question CSV, not the template file.
+
 CSV input requires `question,difficulty,group`, at least 30 rows and all three
 labels in train/dev. Related templates and conversations must share a group.
 

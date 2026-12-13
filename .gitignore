@@ -15,7 +15,14 @@ __pycache__/
 *.safetensors
 *.gguf
 /ai_center/data/
-/finetune/data/
+/finetune/data/*
+
+# Track only the synthetic router dataset, not private data or model artifacts.
+!/finetune/data/router-synthetic-v1/
+/finetune/data/router-synthetic-v1/*
+!/finetune/data/router-synthetic-v1/train_dev.csv
+!/finetune/data/router-synthetic-v1/test.csv
+!/finetune/data/router-synthetic-v1/seed_templates.csv
 **/weights/
 **/checkpoints/
 **/cronjob/
