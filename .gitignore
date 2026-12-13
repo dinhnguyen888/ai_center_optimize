@@ -1,9 +1,43 @@
-.env
+# Local environments, credentials and generated state.
+.*
+!/.gitignore
+!**/.env.example
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 *.log
-data/
-models/
-.pytest_cache/
-.mypy_cache/
+*.sqlite3*
+*.db
+*.key
+*.jsonl
+*.onnx
+*.safetensors
+*.gguf
+/ai_center/data/
+/finetune/data/*
+
+# Track only the synthetic router dataset, not private data or model artifacts.
+!/finetune/data/router-synthetic-v1/
+/finetune/data/router-synthetic-v1/*
+!/finetune/data/router-synthetic-v1/train_dev.csv
+!/finetune/data/router-synthetic-v1/test.csv
+!/finetune/data/router-synthetic-v1/seed_templates.csv
+**/weights/
+**/checkpoints/
+**/cronjob/
+**/dist/
+*.egg-info/
+*.tmp
+*.swp
+Thumbs.db
+
+# Reports and design documents stay local.
+/ai_center/docs/
+**/docs/
+
+# Legacy generated fixtures.
+/ai_center/tests/fixtures/
+
+# Ignore hidden directories at every level.
+.*/

@@ -1,0 +1,14 @@
+{
+  "servers": {
+    "odoo": {
+      "transport": "odoo_bridge",
+      "url": "http://127.0.0.1:8069/ai_intergration/mcp",
+      "key_file": "/etc/ai-center/odoo.key",
+      "tools": ["odoo_read", "odoo_search", "odoo_create_draft", "odoo_update_draft", "odoo_delete_draft", "odoo_delivery_status", "odoo_invoice_status", "odoo_stock", "odoo_product_search", "odoo_partner_search", "odoo_pricelist", "odoo_price_history", "odoo_add_order_line", "odoo_update_order_line", "odoo_delete_order_line", "odoo_send_quotation"]
+    },
+    "ai_service": {
+      "transport": "stdio",
+      "module": "ai_center.services.adapters.mcp_server"
+    }
+  }
+}

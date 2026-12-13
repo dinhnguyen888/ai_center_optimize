@@ -1,0 +1,18 @@
+# Small private index; permissions are revalidated by the AI service before disclosure.
+log_level: INFO
+telemetry_disabled: true
+storage:
+  storage_path: /var/lib/ai-center/qdrant/storage
+  snapshots_path: /var/lib/ai-center/qdrant/snapshots
+  on_disk_payload: true
+  performance:
+    max_search_threads: 1
+  hnsw_index:
+    max_indexing_threads: 1
+  optimizers:
+    max_optimization_threads: 1
+service:
+  host: 127.0.0.1
+  http_port: 6333
+  grpc_port: null
+  max_workers: 1
