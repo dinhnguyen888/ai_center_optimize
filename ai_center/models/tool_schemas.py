@@ -1,5 +1,3 @@
-"""Pydantic input schemas for permission-checked AI tools."""
-
 from datetime import date
 from typing import Literal
 
@@ -7,38 +5,29 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Search(BaseModel):
-    """Bounded evidence search query; no model-selected scope is accepted."""
-
     model_config = ConfigDict(extra="forbid")
     query: str = Field(min_length=1, max_length=4000)
 
 
 class RegexInput(BaseModel):
-    """Named local extraction rule and bounded source text."""
-
     model_config = ConfigDict(extra="forbid")
     rule: str = Field(min_length=1, max_length=80)
     text: str = Field(max_length=16000)
 
 
 class SaleRead(BaseModel):
-    """Select one saved sale.order by its ID or exact name, never a raw domain."""
-
     model_config = ConfigDict(extra="forbid")
     order_id: int | None = Field(default=None, gt=0, strict=True)
     name: str | None = Field(default=None, min_length=1, max_length=100)
 
     @model_validator(mode="after")
     def one_selector(self):
-        """Prevent ambiguous selectors before any remote call."""
         if (self.order_id is None) == (self.name is None):
             raise ValueError("Provide exactly one order_id or name")
         return self
 
 
 class SaleSearch(BaseModel):
-    """Bounded server-defined search filters, preserving Odoo record rules."""
-
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=100)
     partner_id: int | None = Field(default=None, gt=0, strict=True)
@@ -57,15 +46,11 @@ class SaleSearch(BaseModel):
 
 
 class SaleDelete(BaseModel):
-    """Delete one accessible draft; manager capability and ORM unlink still apply."""
-
     model_config = ConfigDict(extra="forbid")
     order_id: int = Field(gt=0, strict=True)
 
 
 class SaleValues(BaseModel):
-    """Reviewed draft header fields; model output cannot set company or state."""
-
     model_config = ConfigDict(extra="forbid")
     partner_id: int | None = Field(default=None, gt=0, strict=True)
     client_order_ref: str | None = Field(default=None, max_length=200)
@@ -73,20 +58,15 @@ class SaleValues(BaseModel):
 
 
 class SaleCreate(SaleValues):
-    """Creation always needs an existing permitted customer."""
-
     partner_id: int = Field(gt=0, strict=True)
     lines: list["LineValues"] = Field(default_factory=list, max_length=20)
 
 
 class SaleUpdate(SaleValues):
-    """Update one draft and at least one reviewed header field."""
-
     order_id: int = Field(gt=0, strict=True)
 
     @model_validator(mode="after")
     def changed_values(self):
-        """Reject an empty update before remote execution."""
         if not any(
             getattr(self, key) is not None
             for key in ("partner_id", "client_order_ref", "note")
@@ -96,8 +76,6 @@ class SaleUpdate(SaleValues):
 
 
 class LineValues(BaseModel):
-    """A draft line uses Odoo's own price/tax/UoM defaults unless explicitly supplied."""
-
     model_config = ConfigDict(extra="forbid")
     product_id: int = Field(gt=0, strict=True)
     quantity: float = Field(gt=0, allow_inf_nan=False)
@@ -109,49 +87,37 @@ SaleCreate.model_rebuild()
 
 
 class OrderRef(BaseModel):
-    """One saved order, optionally filled from the trusted UI order context."""
-
     model_config = ConfigDict(extra="forbid")
     order_id: int = Field(gt=0, strict=True)
 
 
 class StockInput(BaseModel):
-    """Stock is scoped to one validated warehouse/current company."""
-
     model_config = ConfigDict(extra="forbid")
     product_id: int = Field(gt=0, strict=True)
     warehouse_id: int | None = Field(default=None, gt=0, strict=True)
 
 
 class LookupInput(BaseModel):
-    """Bounded name/code lookup resolves identifiers without inventing records."""
-
     model_config = ConfigDict(extra="forbid")
     query: str = Field(min_length=1, max_length=100)
     limit: int = Field(default=10, ge=1, le=20, strict=True)
 
 
 class PartnerRef(BaseModel):
-    """Read a permitted customer's currently configured pricelist, never credit."""
-
     model_config = ConfigDict(extra="forbid")
     partner_id: int = Field(gt=0, strict=True)
 
 
 class PriceHistory(PartnerRef):
-    """Confirmed line history retains its original currency, unit and discount."""
-
     product_id: int = Field(gt=0, strict=True)
     limit: int = Field(default=1, ge=1, le=20, strict=True)
 
 
 class AddLine(OrderRef, LineValues):
-    """Add one line only to an accessible draft order."""
+    pass
 
 
 class UpdateLine(OrderRef):
-    """Change explicit draft line values without accepting order/company reassignment."""
-
     line_id: int = Field(gt=0, strict=True)
     quantity: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     price_unit: float | None = Field(default=None, ge=0, allow_inf_nan=False)
@@ -159,7 +125,6 @@ class UpdateLine(OrderRef):
 
     @model_validator(mode="after")
     def nonempty(self):
-        """Reject an empty write before admitting a remote business mutation."""
         if all(
             getattr(self, k) is None for k in ("quantity", "price_unit", "discount")
         ):
@@ -168,8 +133,6 @@ class UpdateLine(OrderRef):
 
 
 class DeleteLine(OrderRef):
-    """Remove one line from the exact draft order only."""
-
     line_id: int = Field(gt=0, strict=True)
 
 
@@ -221,7 +184,10 @@ DEFINITIONS.update(
         "odoo_invoice_status": (
             OrderRef,
             "odoo_read",
-            "Read linked invoice payment states and invoice-level settled amounts; not customer debt",
+            (
+                "Read linked invoice payment states and invoice-level "
+                "settled amounts; not customer debt"
+            ),
         ),
         "odoo_stock": (
             StockInput,
@@ -246,7 +212,10 @@ DEFINITIONS.update(
         "odoo_price_history": (
             PriceHistory,
             "odoo_read",
-            "Read latest confirmed sale prices for one product/customer, with currency and UoM",
+            (
+                "Read latest confirmed sale prices for one "
+                "product/customer, with currency and UoM"
+            ),
         ),
         "odoo_add_order_line": (
             AddLine,
@@ -266,7 +235,10 @@ DEFINITIONS.update(
         "odoo_send_quotation": (
             OrderRef,
             "odoo_write",
-            "Queue the fixed quotation email to the order customer; does not confirm the sale",
+            (
+                "Queue the fixed quotation email to the order customer; "
+                "does not confirm the sale"
+            ),
         ),
     }
 )

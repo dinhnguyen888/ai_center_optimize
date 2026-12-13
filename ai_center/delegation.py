@@ -1,10 +1,3 @@
-"""HMAC-signed Odoo actor delegation for AI jobs and tool callbacks.
-
-HMAC authenticates a short-lived actor envelope using a private shared key. The
-service API key identifies the bridge; the signed actor identifies the Odoo user.
-Neither model output nor unsigned request fields may create this authority.
-"""
-
 import base64
 import hashlib
 import hmac
@@ -16,11 +9,6 @@ from ai_center.models.schemas import ServiceError
 
 
 def secret(path):
-    """Read an operator-private regular key file, requiring at least 32 bytes.
-
-    path is configured outside the repository. Returns secret bytes; unsafe modes,
-    symlinks or IO errors produce a sanitized unavailable error, never key output.
-    """
     try:
         info = path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
@@ -34,18 +22,12 @@ def secret(path):
 
 
 def sign(value, key):
-    """Encode canonical JSON and its HMAC; value is a bounded server-owned envelope."""
     raw = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     body = base64.urlsafe_b64encode(raw).decode().rstrip("=")
     return body + "." + hmac.new(key, body.encode(), hashlib.sha256).hexdigest()
 
 
 def verify(token, key):
-    """Verify a bounded signed envelope and expiration before returning its object.
-
-    No model call or replay execution occurs; callers separately bind audience,
-    request/action IDs and current role/company authority. Invalid tokens deny access.
-    """
     try:
         if len(token) > 8192:
             raise ValueError()
@@ -67,12 +49,6 @@ def verify(token, key):
 
 
 def actor_context(base, token, settings):
-    """Intersect a verified Odoo actor's grants with its registered bridge grants.
-
-    base must come from the current registry and contain odoo_bridge. Returns a
-    delegated context carrying the proof for worker revalidation. The proof is
-    private transient job data, not an audit field. It expires after at most 30 min.
-    """
     if not token:
         return base
     if "odoo_bridge" not in base["role_ids"]:

@@ -47,9 +47,7 @@ class AIChatController(http.Controller):
     @http.route("/ai_intergration/chat", type="json", auth="user", methods=["POST"])
     def submit(self, question, channel_id, reference, kind="answer"):
         """Queue a current-user request through the private model bridge."""
-        return request.env["ai.request"]._submit(
-            question, channel_id, reference, kind
-        )
+        return request.env["ai.request"]._submit(question, channel_id, reference, kind)
 
     @http.route(
         "/ai_intergration/chat/<int:job_id>/status",

@@ -1,10 +1,3 @@
-"""Public request validation for model inference and grounded answers.
-
-Inference generates text; grounded answers use retrieved evidence. These kinds
-never select a Python function or Odoo method.
-Client references name owner-scoped receipts, not globally unique foreign keys.
-"""
-
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -13,22 +6,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ServiceError(Exception):
-    """A stable, sanitized HTTP error; messages never contain private upstream text."""
-
     def __init__(self, status, code):
-        """Store a server-owned HTTP status/stable code without retaining raw payloads.
-
-        status/code are selected by deterministic service code, never reflected
-        upstream exception strings. Returns no value; the HTTP boundary serializes
-        these fields and separately records sanitized audit. No IO/model call occurs.
-        """
         self.status, self.code = status, code
         super().__init__(code)
 
 
 class Invoke(BaseModel):
-    """Validated public envelope; callers cannot manufacture ingestion/admin jobs."""
-
     model_config = ConfigDict(extra="forbid")
     request_id: str = Field(max_length=60)
     kind: Literal["answer", "document_question", "operation"]
@@ -36,17 +19,15 @@ class Invoke(BaseModel):
     question: str = Field(default="", max_length=4000)
     sale_order_id: int | None = Field(default=None, gt=0, strict=True)
     language: Literal["auto", "en", "vi"] = "auto"
+    reply_to: str | None = Field(default=None, max_length=60)
     operation_id: str | None = None
     values: dict | None = None
 
     @model_validator(mode="after")
     def validate_kind(self):
-        """Require kind-specific input without interpreting natural-language authority.
-
-        Returns this envelope or raises a validation error. No IO, retries or model
-        calls occur. Business operation rejection happens at the API boundary.
-        """
         reference_time(self.request_id)
+        if self.reply_to:
+            reference_time(self.reply_to)
         if (
             self.kind in ("answer", "document_question", "operation")
             and not self.question.strip()
@@ -60,12 +41,6 @@ class Invoke(BaseModel):
 
 
 def reference_time(value):
-    """Parse an immutable UTC timestamp_UUID client reference without IO.
-
-    value must contain the required UTC timestamp and valid UUID syntax. Returns
-    Unix seconds or raises ValueError. Ownership, freshness and duplicate-payload
-    checks are deliberately performed by Store, because identifiers alone never
-    establish authorization. No model output can manufacture a trusted context."""
     try:
         timestamp, random_part = value.split("_", 1)
         UUID(random_part)
@@ -79,16 +54,12 @@ def reference_time(value):
 
 
 class Grant(BaseModel):
-    """Explicit content grant, separate from client authentication and admin capability."""
-
     model_config = ConfigDict(extra="forbid")
     company_id: str = Field(min_length=1, max_length=100)
     role_id: str = Field(min_length=1, max_length=100)
 
 
 class DocumentIngest(BaseModel):
-    """Administrator ingestion input; the public invoke endpoint cannot create this kind."""
-
     model_config = ConfigDict(extra="forbid")
     request_id: str = Field(max_length=60)
     upload_id: str = Field(min_length=1, max_length=60)
@@ -98,15 +69,11 @@ class DocumentIngest(BaseModel):
 
 
 class DocumentAccess(BaseModel):
-    """Complete explicit replacement grants; an empty list denies all document content."""
-
     model_config = ConfigDict(extra="forbid")
     grants: list[Grant] = Field(max_length=100)
 
 
 class Decision(BaseModel):
-    """Model decision, validated before audit/dispatch; it never grants authority."""
-
     model_config = ConfigDict(extra="forbid")
     complexity: Literal["simple", "complex"] = "simple"
     next_action: Literal["answer", "ask", "delegate_to_codex", "tool"]
@@ -116,7 +83,6 @@ class Decision(BaseModel):
 
     @model_validator(mode="after")
     def validate_action(self):
-        """Reject incomplete action envelopes before any tool can be dispatched."""
         if self.next_action in ("answer", "ask") and not (self.answer or "").strip():
             raise ValueError("answer text required")
         if self.next_action == "tool" and not self.tool:
@@ -127,8 +93,6 @@ class Decision(BaseModel):
 
 
 class SampleReview(BaseModel):
-    """Explicit administrator review, separate from model success/schema validity."""
-
     model_config = ConfigDict(extra="forbid")
     state: Literal["approved", "rejected", "needs_review"]
     reason: str = Field(min_length=1, max_length=1000)

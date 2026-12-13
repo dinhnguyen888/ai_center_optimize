@@ -28,3 +28,9 @@ Thumbs.db
 # Reports and design documents stay local.
 /ai_center/docs/
 **/docs/
+
+# Legacy generated fixtures.
+/ai_center/tests/fixtures/
+
+# Ignore hidden directories at every level.
+.*/

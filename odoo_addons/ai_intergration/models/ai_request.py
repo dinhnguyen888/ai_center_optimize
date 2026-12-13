@@ -1,9 +1,3 @@
-"""Owner/company-scoped mapping between AI jobs and Odoo conversations.
-
-AI answers are untrusted plain text. A terminal service receipt is persisted once;
-stream deltas are temporary UI state. Request references remain stable across
-retries and do not grant permission to another user's conversation.
-"""
 
 import hashlib
 import json
@@ -12,10 +6,9 @@ import time
 from datetime import datetime, timezone
 from uuid import UUID
 
+from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 from odoo.tools.mail import plaintext2html
-
-from odoo import _, api, fields, models
 
 from .ai_service import AIServiceError
 
@@ -23,7 +16,6 @@ _logger = logging.getLogger(__name__)
 
 
 class AIRequest(models.Model):
-    """Store a minimal private job mapping, preserving the existing Discuss chat."""
 
     _name = "ai.request"
     _description = "AI request"
@@ -71,11 +63,9 @@ class AIRequest(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        """Reject direct RPC creation; only the validated private bridge admits jobs."""
         raise AccessError(_("AI requests can only be created by the AI bridge."))
 
     def write(self, values):
-        """Reject RPC edits to server-owned identity, request mapping and answers."""
         raise AccessError(_("AI requests can only be updated from service receipts."))
 
     @api.model
@@ -88,11 +78,6 @@ class AIRequest(models.Model):
         source_message=None,
         sale_order_id=None,
     ):
-        """Create an owned mapping and queue one AI job; role/company are server-owned.
-
-        Inputs are bounded plain text and the canonical chat ID. No model is called
-        inside Odoo and no business write occurs here. Remote errors abort this transaction.
-        """
         if not self.env.user.has_group("base.group_user"):
             raise AccessError(_("Only internal users can use AI."))
         if (
@@ -128,14 +113,34 @@ class AIRequest(models.Model):
             if not order or order.company_id != self.env.company:
                 raise AccessError(_("The sale order context is not accessible."))
             payload["sale_order_id"] = order.id
-        fingerprint = hashlib.sha256(
-            json.dumps(payload, sort_keys=True).encode()
-        ).hexdigest()
-        # The browser reference survives Odoo transaction retries and upstream response loss.
+
         self.env.cr.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (reference,)
         )
         row = self.search([("reference", "=", reference)], limit=1)
+        if row:
+            previous_payload = json.loads(row.request_payload)
+            if previous_payload.get("reply_to"):
+                payload["reply_to"] = previous_payload["reply_to"]
+        else:
+            previous = self.search(
+                [
+                    ("user_id", "=", self.env.uid),
+                    ("company_id", "=", self.env.company.id),
+                    ("channel_id", "=", canonical),
+                ],
+                order="id desc",
+                limit=1,
+            )
+            if previous and previous.state == "needs_input":
+                previous_payload = json.loads(previous.request_payload)
+                if previous_payload.get("sale_order_id") == payload.get(
+                    "sale_order_id"
+                ):
+                    payload["reply_to"] = previous.reference
+        fingerprint = hashlib.sha256(
+            json.dumps(payload, sort_keys=True).encode()
+        ).hexdigest()
         if row:
             if row.payload_hash != fingerprint or row.channel_id.id != canonical:
                 raise UserError(
@@ -165,12 +170,6 @@ class AIRequest(models.Model):
         return {"id": row.id, "request_id": reference, "state": row.state}
 
     def _refresh(self):
-        """Fetch the owner's current receipt and persist a plain-text terminal answer.
-
-        ACL/rules and explicit owner checks apply before any upstream request.
-        Only completed receipts can finalize. Delayed callbacks cannot write other
-        users' jobs; no raw HTML from an AI answer is trusted by the interface.
-        """
         self.ensure_one()
         self.check_access("write")
         if self.user_id != self.env.user or self.company_id not in self.env.companies:
@@ -213,7 +212,8 @@ class AIRequest(models.Model):
                 ):
                     raise AccessError(_("The AI conversation is not accessible."))
                 body = answer or _(
-                    "AI could not complete or verify this request. Check the result before sending a new request."
+                    "AI could not complete or verify this request. "
+                    "Check the result before sending a new request."
                 )
                 message = channel.sudo().message_post(
                     body=plaintext2html(body),
@@ -227,17 +227,11 @@ class AIRequest(models.Model):
         return result
 
     def _dispatch(self):
-        """Admit an owned local outbox after its source message transaction committed.
-
-        The caller holds a row lock and has checked owner/company access. Admission
-        retries retain the same request ID and payload. All remote calls use the
-        real human actor.
-        """
         self.ensure_one()
         payload = json.loads(self.request_payload)
         age = (fields.Datetime.now() - self.create_date).total_seconds()
         if age > 300:
-            # Reconcile uncertain admission using its original ID; never repeat a write under a new ID.
+
             receipt = self.env["ai.service"]._call(
                 "GET", "/api/v1/ai/requests/" + self.reference
             )
@@ -249,12 +243,6 @@ class AIRequest(models.Model):
 
     @api.model
     def _cron_refresh(self):
-        """Finish a bounded outbox batch without requiring an open browser.
-
-        The cron enumerates as its configured administrator, then drops elevation
-        and revalidates each active owner's company before dispatch or finalizing.
-        One failed job does not roll back other users' results or expose contents.
-        """
         rows = self.search(
             [
                 ("state", "in", ["pending_dispatch", "queued", "running"]),
@@ -265,7 +253,7 @@ class AIRequest(models.Model):
         )
         for row in rows:
             if not row.user_id.active or row.company_id not in row.user_id.company_ids:
-                # Close only this invalid owner's outbox; do not publish content or call AI.
+
                 super(AIRequest, row).write({"state": "cancelled"})
                 continue
             try:

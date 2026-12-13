@@ -1,171 +1,250 @@
-# AI Center cho Odoo
+# AI Center for Odoo
 
-Repo có bốn thư mục chính:
+Role-aware OdooBot assistant with local Qwen, Codex, MCP tools and Markdown RAG.
+
+[Architecture](ai_center/flow.md) ·
+[Execution entry point](ai_center/services/orchestration/execution.py) ·
+[Tasks](ai_center/tasks.md) ·
+[Local progress](.agents/tracking.md)
+
+## Project structure
 
 ```text
 odoo_addons/
-  ai_intergration/       # Kết nối AI, quyền người dùng và MCP cho sale.order
-  ai_chatbot/            # Chat bằng OdooBot trong Discuss
+  ai_chatbot/           OdooBot integration in Discuss
+  ai_intergration/      Actor delegation, Odoo permissions and business tools
 ai_center/
-  main.py               # Khởi tạo FastAPI và worker
-  middleware.py         # Bearer, giới hạn request và xử lý lỗi
-  settings.py           # Đọc và kiểm tra cấu hình AI_*
-  routes/               # HTTP: requests, documents, samples, health
-  services/             # Qwen, Codex, RAG, MCP, queue và audit
-  models/               # Pydantic schemas, SQLite store và migrations
-  config/               # Cấu hình mẫu
-  systemd/              # Service unit mẫu
-  requirements.txt      # Thư viện API
-  docs/                 # Tài liệu và báo cáo cũ, được Git ignore
+  main.py               FastAPI application and worker setup
+  settings.py           AI_* configuration
+  middleware.py         Authentication and request limits
+  models/               Schemas, SQLite queue and migrations
+  routes/               Requests, SSE, documents, datasets and health
+  services/
+    orchestration/      Routing, execution, queue worker and audit
+    adapters/           Qwen, Codex, A2A and MCP clients
+    tools/              Shared authorization and tool gateway
+    rag/                Markdown, embeddings and Qdrant
+  prompts/              Shared and agent-specific system prompts
+  config/               MCP JSON and service configuration examples
+  assets/diagrams/      English SVG diagrams
+  systemd/              Service units
 finetune/
-  nightly.py            # Audit/sample → XML → Codex → JSONL, có checkpoint
-  export.py             # Lệnh chạy hoặc tiếp tục một lượt trích xuất
-  nightly-export.sh     # Wrapper chạy bằng tài khoản ai-center
-  releases.py           # Metadata model và bản có thể quay lại
-  dataset.py            # Sinh train/dev theo nhóm, loại câu trong eval
-  evaluate.py           # Đóng băng eval thật, chạy baseline và so điểm
-  train.py              # Unsloth QLoRA trên GPU Colab
-  colab.ipynb           # Notebook huấn luyện và xuất GGUF
+  train_router.py       CPU classifier training
+  qwen/                 Independent Unsloth SFT, Colab notebook and evaluation
+  nightly.py            Checkpointed sample extraction
+  export.py             Extraction CLI
+  nightly-export.sh     Runtime wrapper for scheduled extraction
 script/
-  install-odoo.sh        # Docker + PostgreSQL + Odoo 18 + kích hoạt hai addons
-  install-ai-center.sh   # Venv, thư viện, Qwen, Qdrant và Codex
-  deploy.sh              # Cài và kết nối cả hai trên một VPS
-  lib/                  # Helper nội bộ của installer
+  install-ai-center.sh  AI dependencies, venv, Ollama, Qdrant and Codex CLI
+  install-odoo.sh       Docker, Odoo 18 and addon activation
+  deploy.sh             Both installers on one VPS
+  lib/                  Shared provisioning
 ```
 
-`finetune` đã có sườn Unsloth QLoRA và công cụ eval. Ngày 07/12/2026 đã import và đánh giá GGUF fine-tuned do người vận hành cung cấp. Production giữ Qwen2.5-0.5B-Instruct nguyên bản vì ứng viên mới có hành động ghi ngoài yêu cầu. ZIP chưa có manifest để xác minh lượt huấn luyện.
+## Request routing
 
-MCP hiện có thêm giao vận, tồn kho, hóa đơn/thanh toán theo từng hóa đơn, bảng giá, lịch sử giá, tìm khách/sản phẩm, bộ lọc Sales, dòng báo giá nháp và hàng đợi email báo giá. Không có API công nợ hoặc hạn mức tín dụng. Không có tool xác nhận đơn, xác nhận giao hàng hay ghi chứng từ kế toán.
+| Label | Scope | Agent |
+|---|---|---|
+| `simple` | Clear CRUD, filtering or RAG | Local Qwen |
+| `hard` | CRUD across multiple models; analysis, comparison or evaluation | Single Codex agent |
+| `very_hard` | Prediction or analysis requiring task decomposition and synthesis | Codex A2A coordinator and read-only workers |
+| `uncertain` | Confidence or margin below threshold | Fixed clarification request; no LLM or MCP call |
 
-## Cài trên VPS mới
+TF-IDF + Logistic Regression uses `AI_ROUTER_THRESHOLD` and `AI_ROUTER_MARGIN`.
+`very_hard` takes priority when definitions overlap. Provider failures do not
+trigger automatic fallback.
 
-Hỗ trợ Ubuntu 22.04/24.04 x86_64 chạy systemd. Cần quyền root, mạng để tải thư viện/model/image và dung lượng trống cho Docker, hai venv cùng model. Cấu hình một VPS chứa cả Odoo và AI chưa được đo tải; nên dành ít nhất 8 GB RAM cho cách triển khai này. VPS 4 GB hiện tại phù hợp hơn với cách tách Odoo sang máy khác.
+Every tool checks actor, company, schema, deadline and call budget. Odoo ACL and
+record rules still apply. Audit records decisions, outcomes and linked spans;
+training content is collected separately with explicit permission.
 
-Từ thư mục repo, chọn **một** trong hai cách.
+Follow-ups use `reply_to` within the same chat, actor, company and order. Defaults:
+three clarification rounds and a 24-hour context lifetime.
 
-Cài cả hệ thống bằng một lệnh:
+SSE emits progress, then validated `answer_delta` chunks and the final receipt.
+It does not stream live model tokens. Internal A2A JSON-RPC 0.3 supports Agent
+Card, `message/send` and `tasks/get`; task state is process-local, with no A2A
+streaming or push notifications.
 
-```bash
-sudo bash script/deploy.sh
-```
+## Architecture diagrams
 
-Hoặc cài từng thành phần:
+Read top to bottom. [Flow documentation](ai_center/flow.md) includes source links.
+Previous diagrams remain locally in the ignored
+`.docs/archive/2026-12-13/` directory.
+
+### 1. Request intake and classification
+
+![Request intake and classification](ai_center/assets/diagrams/01-request-routing.svg)
+
+### 2. Agent selection and execution
+
+![Agent selection and execution](ai_center/assets/diagrams/02-agent-execution.svg)
+
+### 3. Shared tools and audit
+
+![Shared tools and audit](ai_center/assets/diagrams/03-shared-tools.svg)
+
+### 4. Codex A2A
+
+![Codex A2A](ai_center/assets/diagrams/04-codex-a2a.svg)
+
+### 5. Markdown ingestion and RAG
+
+![Markdown ingestion and RAG](ai_center/assets/diagrams/05-markdown-rag.svg)
+
+## MCP and RAG
+
+Copy the [MCP example](ai_center/config/mcp_servers.example.json) to
+`AI_MCP_SERVERS`. Configure the Odoo bridge endpoint, key file and tool allowlist.
+Codex uses the fixed `ai_service` MCP stdio server. The Odoo HTTP bridge uses this
+repository's JSON-RPC contract, not a generic remote MCP client.
+
+Tools cover sales orders, draft quotation lines, deliveries, stock, invoices,
+pricelists and price history. Debt management, order confirmation and accounting
+writes are outside the current tool scope.
+
+Upload UTF-8 `.md` files for RAG. Chunking preserves fenced code/XML; each fenced
+block is limited to 8 KB. SQLite stores content and grants; Qdrant stores vectors.
+Retrieval rechecks permissions after grant revocation. PDF, image and OCR uploads
+are unsupported.
+
+## Configuration
+
+Use the [environment example](ai_center/.env.example). Required setup:
+
+1. Client registry and actor delegation keys shared with Odoo.
+2. A trained and evaluated `router.json`.
+3. A measured `prompt-budget.json` matching the current prompt and Qwen digest.
+   Fresh installations use `passed=false`; old 320-byte budgets are invalid for
+   the current prompt. Include framing, output and safety reserves.
+4. MCP endpoint/key, embedding model and matching Qdrant vector dimensions.
+5. Codex CLI login under the service account, `AI_CODEX_ENABLED=true`, model and
+   context budget. `AI_CODEX_WORKERS` accepts 1–3 workers; the default is two.
+
+Missing router/budget artifacts cause `/health/ready` to return 503. Keep secrets
+outside the repository and use loopback with encrypted private access.
+
+## Installation
+
+Target: Ubuntu 22.04/24.04 x86_64 with systemd. Keep Odoo separate on a 4 GB AI VPS;
+combined deployment has not been load-tested for this version.
 
 ```bash
 sudo bash script/install-ai-center.sh
 sudo bash script/install-odoo.sh
 ```
 
-Mặc định Odoo chỉ nghe `127.0.0.1:8069`. Muốn dùng địa chỉ Tailscale đã gán cho VPS, đặt ngay lần cài đầu:
+Use `sudo bash script/deploy.sh` to run both installers. To supply verified
+artifacts:
 
 ```bash
-sudo env ODOO_BIND=100.x.y.z ODOO_DATABASE=DinhERP bash script/deploy.sh
+sudo env AI_ROUTER_ARTIFACT=/path/router.json \
+  AI_PROMPT_BUDGET_ARTIFACT=/path/prompt-budget.json \
+  bash script/install-ai-center.sh
 ```
 
-Thay `100.x.y.z` bằng IP thật. Nếu giữ loopback, dùng SSH tunnel để mở Odoo:
+Installers retain external state, back up existing source and require manual
+Codex login. Runtime installation alone does not make chat ready. On upgrades,
+merge new variables into `/etc/ai-center/production.env`, check MCP settings and
+restart the affected services; existing configuration is not overwritten.
 
-```bash
-ssh -L 8069:127.0.0.1:8069 user@your-vps
+## Dataset review API
+
+Open `/docs` for Swagger or `/openapi.json` for the schema. Both require a
+`dataset_admin` API key. Browser Basic Auth: username `admin`, password = API key.
+In Swagger, select **Authorize** and enter the key under `HTTPBearer`.
+Delegated bridge requests also require `x-ai-actor`. Use HTTPS or encrypted
+private access. Swagger loads UI assets from a CDN and does not persist Bearer
+credentials across reloads.
+
+Enable `AI_COLLECT_SAMPLES=true` and grant `sample_collect` to collect content.
+Exports include permitted, unexpired samples and their traces; missing content
+is not reconstructed from audit metadata.
+
+| Step | Endpoint / action |
+|---|---|
+| Export | `GET /api/v1/datasets/export.xlsx` with `company_id`, `purpose=both`, `state=pending`; optional Unix UTC `since`/`until` |
+| Review | Edit only `correct_*`, `review_state`, `note`; fill `correct_label` and approve or reject each row |
+| Validate | `POST /api/v1/datasets/imports/validate` with the workbook; resolve cell errors and retain `import_id` |
+| Commit | `POST /api/v1/datasets/imports/{import_id}/commit`; repeated commits are idempotent |
+| Release | `POST /api/v1/datasets/releases` with the body below; create separate router and Qwen releases |
+| Inspect | `GET /api/v1/datasets/releases/{release_id}` |
+| Download | `GET /api/v1/datasets/releases/{release_id}/artifact.zip` |
+
+```json
+{"import_id": "ID-from-validation", "purpose": "router"}
 ```
 
-Mở `http://127.0.0.1:8069`, đăng nhập `admin`. Mật khẩu được tạo ngẫu nhiên, nằm trong `/etc/ai-center/deployment.json`, trường `admin_password`. File này chứa thông tin riêng của bộ cài, chỉ root đọc được; không đưa vào Git hay gửi vào chat.
+Router releases contain `train.csv`, `dev.csv`, `test.csv` and `manifest.json`;
+Qwen releases use JSONL with captured tool trajectories. Legacy samples marked
+`missing_trajectory` cannot be approved for Qwen tool-calling training.
 
-Installer tạo bridge riêng, API key và khóa HMAC rồi cấu hình hai chiều. Bridge không có quyền Sales; các tool dùng quyền của người đang chat. Không cần nhập key ở trình duyệt.
+Conversation groups receive fixed hash-based splits targeting 80% train, 10%
+dev and 10% test. Small releases may differ. Keep test data separate; never move
+it into training to bypass missing labels. Cross-group duplicate inputs are
+blocked. Review and release operations preserve original audit and samples and
+do not train or promote models.
 
-## Bộ cài tạo gì trên máy
+Limits: 500 samples, 2,000 review rows and 10,000 events per workbook; 20 active
+snapshots/imports per user and 100 releases per tenant. Snapshots and pending
+imports expire after 24 hours. Downloads recheck source permissions and expiry;
+source expiry/deletion triggers release cleanup. Downloaded files cannot be
+revoked by the API.
 
-| Vị trí | Nội dung |
-| --- | --- |
-| `/opt/ai-center/source` | Source đã cài, không chứa test hoặc tài liệu |
-| `/opt/ai-center/api-venv` | Venv của FastAPI |
-| `/opt/ai-center/python` | Python 3.11.18 riêng, không thay Python hệ thống |
-| `/opt/ai-center/codex` | Codex CLI 0.144.1 |
-| `/opt/ai-center/qdrant` | Qdrant 1.20.3 |
-| `/var/lib/ai-center/production` | SQLite queue/audit, upload, sample và trạng thái job |
-| `/var/lib/ai-center/production/cronjob` | Kết quả trích xuất JSONL theo lượt chạy |
-| `/etc/ai-center` | Cấu hình riêng và thông tin triển khai |
-| `/opt/odoo-center` | Compose, addons, cấu hình Odoo và bản sao addons trước mỗi lần cài lại |
-| Docker volumes | Database PostgreSQL và filestore Odoo |
+## Training
 
-PostgreSQL chỉ nghe loopback cổng `55432`; AI là `8000`, Ollama `11434`, Qdrant `6333`. Odoo dùng host network để gọi AI qua loopback trên cùng máy. Không mở PostgreSQL, Ollama hoặc Qdrant ra Internet.
+### Router: CPU
 
-Ba service AI là `ollama`, `ai-center-qdrant` và `ai-center-base@production`. Installer chỉ cài dependencies cần thiết cho API; không cài OCR hoặc thư viện test vào production.
-
-Odoo chat xử lý câu hỏi dạng text bằng Qwen, có thể ủy quyền tác vụ phức tạp cho Codex và gọi các tool Odoo được cho phép. RAG tài liệu vẫn hoạt động qua ingestion riêng: chấp nhận TXT/Markdown và PDF có text; ảnh và PDF scan không được OCR và không thể đưa vào kho cho tới khi người dùng chuyển chúng thành text.
-
-Cài lại giữ mật khẩu, registry, cấu hình AI, database và filestore. Source/addons cũ có backup trước khi thay. Bộ cài từ chối thư mục có dữ liệu nhưng thiếu marker quản lý. Đây là installer cho máy mới hoặc stack do chính nó tạo; bản VPS cũ cần chuyển cấu hình riêng trước khi dùng installer mới, để tránh đổi nhầm key hoặc đường dẫn dữ liệu.
-
-Nếu cài lại bị lỗi, service có thể đang dừng. Kiểm tra lỗi và backup trước khi mở lại; installer không tự rollback database đã chạy migration.
-
-```bash
-sudo docker compose --project-name ai-center-odoo --project-directory /opt/odoo-center \
-  -f /opt/odoo-center/compose.yaml logs --tail=100
-```
-
-Sau khi xử lý nguyên nhân, chạy lại installer để tiếp tục:
-
-```bash
-sudo bash script/install-odoo.sh
-```
-
-## Đăng nhập và bật Codex
-
-CLI được cài sẵn, còn tài khoản phải đăng nhập bằng người dùng `ai-center`:
-
-```bash
-sudo -u ai-center env CODEX_HOME=/var/lib/ai-center/production/codex \
-  /opt/ai-center/codex/bin/codex login --device-auth
-```
-
-Sau khi đăng nhập, sửa `/etc/ai-center/production.env`: đặt `AI_CODEX_ENABLED=true` và `AI_CODEX_MODEL` thành model tài khoản được cấp. Kiểm tra ngân sách `AI_CODEX_CONTEXT_TOKENS`, `AI_CODEX_OUTPUT_TOKENS`, `AI_CODEX_SAFETY_TOKENS` theo model đó; các số mặc định là giới hạn của ứng dụng, không khẳng định trần của nhà cung cấp.
-
-```bash
-sudo systemctl restart ai-center-base@production
-```
-
-Sample collection và lịch trích xuất ban đêm mặc định tắt trên bản cài mới. Chỉ bật sau khi cấu hình quyền lưu dữ liệu và kiểm tra Codex. Mẫu cron tại `/etc/ai-center/nightly.cron.example` có hai lịch tương ứng múi giờ UTC hoặc Việt Nam. Không cài đồng thời cả hai lịch.
-
-## Chạy khi phát triển
+CSV input requires `question,difficulty,group`, at least 30 rows and all three
+labels in train/dev. Related templates and conversations must share a group.
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r ai_center/requirements.txt
+.venv/bin/python -m finetune.train_router \
+  --data /path/router-labeled.csv \
+  --output /path/router-v1.json
 ```
 
-Chạy API với cấu hình `AI_*` riêng, dữ liệu nằm ngoài repo:
+CSV training creates a grouped train/dev split. To preserve a reviewed release's
+existing splits:
 
 ```bash
-.venv/bin/python -m uvicorn ai_center.main:create_app --factory --workers 1
+.venv/bin/python -m finetune.train_router --release /path/router-release \
+  --output /path/router-candidate.json
 ```
 
-Comment và docstring dùng tiếng Anh. Prompt và dataset có thể dùng tiếng Việt. Dataset, model weights, SQLite, key, tài liệu sinh ra đều được ignore.
+Artifacts start with `production_approved=false`. Evaluate per-label
+precision/recall, abstention and latency on held-out real questions before use.
+Thirty rows is a validation minimum, not a quality guarantee.
 
-Nguồn cài đặt: [Odoo Docker](https://hub.docker.com/_/odoo), [Ollama](https://docs.ollama.com/linux), [uv](https://docs.astral.sh/uv/getting-started/installation/), [Codex CLI](https://developers.openai.com/codex/cli/).
+### Qwen tool calling: GPU
 
-## Fine-tune và so sánh model
-
-Mở [notebook](finetune/colab.ipynb) trên Google Colab, chọn T4 GPU rồi tải [bundle v3](finetune/data/colab-sales-balanced-v3.zip) vào theo notebook. Chỉ cài `finetune/requirements-colab.txt` trong Colab; hai venv CPU trên VPS không cần Unsloth hoặc CUDA.
-
-Bản v3 có 484 mẫu train và 116 mẫu dev. Mỗi hành động `answer`, `ask`, `tool`, `delegate_to_codex` chiếm đúng 25% trong từng tập; cả hai tập đều có đủ 18 tool. Có case thiếu ID, tra cứu rỗng/trùng, context đơn đã lưu và 32 chuỗi tìm kiếm trước khi gọi tool tiếp theo. Mỗi chuỗi được giữ nguyên trong một tập. Dữ liệu vẫn là synthetic, chưa phải bằng chứng model mới sẽ tốt hơn.
-
-Train lại từ Qwen gốc với learning rate `5e-5`, 2 epoch và LoRA rank/alpha `16/32`. Notebook xuất ZIP chứa GGUF, `VPS.Modelfile`, training/dataset manifest và thư viện thực tế. Chọn phần gửi SSH để đưa thẳng từ Colab tới `~/model-inbox/` trên VPS: đăng nhập Tailscale cho runtime, nhập mật khẩu SSH qua ô ẩn, rồi truyền SFTP và kiểm tra SHA-256. Không cần tải model về máy tính. Host key VPS được cố định; nếu đổi server hoặc cài lại SSH phải xác minh lại khóa công khai.
-
-Các chuỗi nhiều bước cần budget prompt tối đa 640 byte. Production hiện dùng 320 byte; chưa đổi cấu hình phục vụ trong lần cập nhật này. Cần hiệu chỉnh budget trên VPS và chạy lại cả base lẫn candidate với cùng budget mới trước khi so điểm. Không so trực tiếp điểm ở budget 640 với baseline 320 rồi quy toàn bộ thay đổi cho fine-tune.
-
-Sinh starter dataset từ source:
+Use the separate [Qwen guide](finetune/qwen/README.md),
+[Colab notebook](finetune/qwen/colab.ipynb) and GPU requirements.
 
 ```bash
-.venv/bin/python -m finetune.dataset --output finetune/data/my-starter-v1 --eval finetune/data/sets/real-sales-v1.jsonl
+python -m finetune.qwen.train --data /path/qwen-release \
+  --output /path/qwen-candidate --epochs 1 --max-length 2048 --gguf
 ```
 
-Eval thật là dữ liệu riêng do người vận hành giữ, không có trong Git. Tập đầu gồm 5 câu chat Odoo và 16 tình huống do người dùng cung cấp. Nhãn độ phức tạp của các tình huống do người dùng chốt; nhãn tool đầu tiên còn cần rà lại. Không trộn tập này vào train/dev hoặc bundle Colab.
+The Unsloth trainer uses train/dev, validates release checksums and serving
+contracts, and leaves test data for base/candidate comparison. Router and Qwen
+have separate datasets, trainers and artifacts. No GPU training or automatic
+production promotion has been verified for this version.
 
-Mỗi lần đổi prompt/model: giữ nguyên eval, tool contract, byte/token budget và sampler; chạy lại model cũ và mới bằng `python -m finetune.evaluate run`. Lệnh lấy lock của heavy worker, vì vậy dành một cửa sổ bảo trì và dừng API trước, rồi mở API lại sau. Runner chỉ gọi inference, không thực thi tool kinh doanh.
+The local `.github/workflows/qwen-data.yml` performs CPU checks and packaging
+only. Hidden directories are currently ignored, so the workflow is not published
+by default. Colab/Kaggle GPU automation is not configured. Nightly extraction
+produces pending candidates with checkpoints; it does not approve data or train.
+
+## Source checks
 
 ```bash
-python -m finetune.evaluate compare --before BEFORE_RUN --after AFTER_RUN --output comparison.json
+python3 -m compileall -q ai_center finetune script odoo_addons
+python -m finetune.train_router --help
+python -m finetune.qwen.train --help
 ```
 
-So riêng macro-F1/recall câu phức tạp, độ đúng của action/tool/arguments, tỷ lệ gọi tool không cần thiết và thời gian ở các case cả hai model đều trả đúng. Thay cả prompt lẫn model trong một lần thì kết quả đo tác động kết hợp, không tách được phần nào do fine-tune.
-
-Hướng dẫn thao tác và baseline hiện tại nằm trong [tài liệu cục bộ](ai_center/docs/finetune-colab.vi.html). Các file data, kết quả eval và tài liệu này được Git ignore; cần sao lưu riêng. Kết quả [so sánh ngày 07/12/2026](ai_center/docs/finetune-comparison-2026-12-07.vi.html): độ đúng toàn bộ quyết định giảm 3/21 xuống 2/21; recall câu phức tạp tăng 0% lên 40%. Chưa chuyển ứng viên vào production.
+Test files were removed as requested. These commands check syntax and CLI entry
+points; they do not verify live Odoo, providers, GPU execution or VPS deployment.

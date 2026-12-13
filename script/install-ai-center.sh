@@ -24,7 +24,7 @@ fi
 systemctl stop ai-center-base@production.service 2>/dev/null || true
 AIC_STAGING="$(mktemp -d /opt/ai-center/source.XXXXXX)"
 trap 'if [[ -n "${AIC_STAGING:-}" && -d "$AIC_STAGING" ]]; then rmdir "$AIC_STAGING" 2>/dev/null || true; fi' EXIT
-tar --exclude=__pycache__ --exclude='*.pyc' --exclude=docs --exclude=tests --exclude='.env' \
+tar --exclude=finetune/qwen --exclude=__pycache__ --exclude='*.pyc' --exclude=docs --exclude=tests --exclude='.env' \
   --exclude=ai_center/data --exclude=finetune/data --exclude='*/weights' --exclude='*/checkpoints' \
   --exclude='*/cronjob' --exclude='*.jsonl' --exclude='*.key' --exclude='*.sqlite3*' \
   --exclude='*.gguf' --exclude='*.safetensors' \
@@ -75,6 +75,11 @@ systemctl daemon-reload
 systemctl enable --now ai-center-qdrant.service cron
 systemctl enable ai-center-base@production.service
 systemctl restart ai-center-base@production.service
+if [[ ! -f /var/lib/ai-center/production/router.json ]] || ! /opt/ai-center/api-venv/bin/python -c 'import json; assert json.load(open("/var/lib/ai-center/production/prompt-budget.json"))["passed"]'; then
+  echo 'Đã cài runtime. Chưa sẵn sàng nhận chat: cần router.json và prompt-budget đã đo với prompt mới.'
+  echo 'Xem README.md, mục Cấu hình trước khi nhận request.'
+  exit 0
+fi
 for AIC_ATTEMPT in {1..30}; do
   if curl --fail --silent --max-time 5 http://127.0.0.1:8000/health/ready; then
     printf '\nAI Center installed. Codex account login remains an explicit operator step.\n'

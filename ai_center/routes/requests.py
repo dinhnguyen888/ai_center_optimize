@@ -1,23 +1,20 @@
-"""HTTP routes for requests; heavy work stays in the durable worker."""
-
-from fastapi import Depends, Request, UploadFile, File, Form
-from fastapi.responses import StreamingResponse
-from ai_center.models.schemas import ServiceError, Invoke
-from ai_center.auth import require
-from ai_center.services.orchestration.worker import check_resources
+import asyncio
 import json
 import time
-import asyncio
-from ai_center.delegation import actor_context
+
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+from ai_center.auth import require
+from ai_center.delegation import actor_context
+from ai_center.models.schemas import Invoke, ServiceError
+from ai_center.services.orchestration.worker import check_resources
 
-from fastapi import APIRouter
 from .dependencies import context
 
 
 def build_router(app):
-    """Bind routes to one application instance without process-global state."""
     router = APIRouter()
     settings = app.state.settings
     store = app.state.store
@@ -29,28 +26,15 @@ def build_router(app):
 
     @router.post("/api/v1/ai/invoke", status_code=202)
     def invoke(body: Invoke, request: Request, ctx=Depends(context)):
-        """Persist authorized work; business execution is unavailable before admission.
-
-        Returns a receipt reference only after request/audit commit. Identity comes
-        from the registry, not JSON. No model work runs in this HTTP handler.
-        """
         request.state.request_id = body.request_id
         require(ctx, "service_user", body.company_id)
         if body.kind == "operation" and not settings.workflow_enabled:
             raise ServiceError(503, "integration_unavailable")
-        payload = body.model_dump()
+        payload = app.state.execution.prepare_payload(body.model_dump(), ctx)
         if ctx.get("actor_proof"):
             payload["_actor_proof"] = ctx["actor_proof"]
         row = store.replay(ctx, payload)
         if row is None:
-            if (
-                settings.worker_enabled
-                and not settings.workflow_enabled
-                and body.kind in ("answer", "document_question")
-            ):
-                from ai_center.services.adapters.inference import make_prompt
-
-                app.state.engine.validate_prompt(make_prompt(body.question))
             audit.guard()
             check_resources(settings)
             row = store.admit(ctx, payload, ctx["credential_digest"])
@@ -64,11 +48,6 @@ def build_router(app):
     async def upload(
         file: UploadFile = File(...), company_id: str = Form(...), ctx=Depends(context)
     ):
-        """Accept bounded private bytes after current identity/company validation.
-
-        No model call occurs. New uploads cannot enter the shared corpus
-        implicitly. Actual signatures override caller MIME/filename claims.
-        """
         require(ctx, "service_user", company_id)
         audit.guard()
         check_resources(settings)
@@ -89,12 +68,6 @@ def build_router(app):
 
     @router.get("/api/v1/ai/requests/{request_id}")
     def receipt(request_id: str, request: Request, ctx=Depends(context)):
-        """Disclose only the current owner's permitted receipt, excluding raw inputs.
-
-        request_id is an owner-scoped client label; ctx is freshly verified. Returns
-        actual state, authorized result and separate queue/active durations. Missing
-        or foreign receipts use 404, expiry 410, changed source access 403. A prior
-        successful state cannot authorize disclosure; this performs no model call."""
         request.state.request_id = request_id
         require(ctx, "service_user")
         row = store.get(ctx, request_id)
@@ -105,7 +78,10 @@ def build_router(app):
             source_refs = [
                 dict(v)
                 for v in db.execute(
-                    "SELECT document_id,version_id,location FROM request_sources WHERE request_pk=?",
+                    (
+                        "SELECT document_id,version_id,location FROM "
+                        "request_sources WHERE request_pk=?"
+                    ),
                     (row["request_pk"],),
                 )
             ]
@@ -136,20 +112,12 @@ def build_router(app):
 
     @router.get("/api/v1/ai/requests/{request_id}/events")
     async def events(request_id: str, request: Request, ctx=Depends(context)):
-        """Subscribe to one owned job with current permissions and bounded buffers.
-
-        Initial errors use HTTP; errors after SSE headers are typed events. Each
-        iteration reloads registry/actor/source grants. Durable receipts and trace
-        progress survive restart; answer deltas are ephemeral. Disconnect detaches
-        only the subscriber, never creates or cancels another inference job.
-        """
         receipt(request_id, request, ctx)
         row = store.get(ctx, request_id)
         pk = row["request_pk"]
         streams.subscribe(pk)
 
         async def generate():
-            """Yield bounded frames and the committed terminal receipt, then close."""
             after = 0
             last_state = None
             last_trace = 0
@@ -176,7 +144,10 @@ def build_router(app):
                         last_state = value["state"]
                     with store.connect() as db:
                         progress = db.execute(
-                            "SELECT seq,event,metadata FROM trace_events WHERE request_pk=? AND seq>? ORDER BY seq LIMIT 100",
+                            (
+                                "SELECT seq,event,metadata FROM trace_events WHERE "
+                                "request_pk=? AND seq>? ORDER BY seq LIMIT 100"
+                            ),
                             (pk, last_trace),
                         ).fetchall()
                     for frame in progress:
@@ -195,7 +166,8 @@ def build_router(app):
                     with store.connect() as db:
                         grounded = bool(
                             db.execute(
-                                "SELECT 1 FROM request_sources WHERE request_pk=? LIMIT 1",
+                                "SELECT 1 FROM request_sources "
+                                "WHERE request_pk=? LIMIT 1",
                                 (pk,),
                             ).fetchone()
                         )
@@ -239,7 +211,6 @@ def build_router(app):
 
     @router.get("/api/v1/ai/requests/{request_id}/trace")
     def trace_events(request_id: str, request: Request, ctx=Depends(context)):
-        """Read owned allowlisted decision/action metadata, never raw arguments."""
         receipt(request_id, request, ctx)
         row = store.get(ctx, request_id)
         with store.connect() as db:
@@ -247,7 +218,10 @@ def build_router(app):
                 "events": [
                     dict(v, metadata=json.loads(v["metadata"]))
                     for v in db.execute(
-                        "SELECT * FROM trace_events WHERE request_pk=? ORDER BY seq LIMIT 1000",
+                        (
+                            "SELECT * FROM trace_events WHERE request_pk=? ORDER BY "
+                            "seq LIMIT 1000"
+                        ),
                         (row["request_pk"],),
                     )
                 ]

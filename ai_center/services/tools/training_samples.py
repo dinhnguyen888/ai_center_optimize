@@ -1,10 +1,3 @@
-"""Separate redacted AI examples with explicit human review before fine-tuning.
-
-Audit metadata proves what executed; a sample preserves permitted question/answer
-content and provenance. A successful operation is not an approved training label.
-Only explicitly opted-in registry actors are collected; samples have own retention.
-"""
-
 import hashlib
 import json
 import re
@@ -16,11 +9,6 @@ from ai_center.models.schemas import ServiceError
 
 
 def redact(value):
-    """Recursively redact common credentials/contact strings in bounded JSON content.
-
-    This is defense in depth, not semantic anonymization. Returns a new object.
-    Sensitive key fields are omitted; external training export still needs review.
-    """
     if isinstance(value, dict):
         return {
             k: redact(v)
@@ -47,20 +35,10 @@ def redact(value):
 
 
 class Samples:
-    """Manage private sample revisions; never add content to audit metadata."""
-
     def __init__(self, store):
-        """Bind the migrated store without collecting any source content."""
         self.store, self.settings = store, store.settings
 
-    def collect(self, job, payload, ctx, result):
-        """Collect an opted-in bounded example after successful workflow handling.
-
-        job/payload/context/result are server-validated. Requires both the operator
-        switch and sample_collect role. Records redacted content in private SQLite,
-        pending review; returns a sample ID or None when not eligible. IO failure
-        propagates and is not misreported as a successful collection.
-        """
+    def collect(self, job, payload, ctx, result, routing=None, steps=None):
         if (
             not self.settings.collect_samples
             or "sample_collect" not in ctx["role_ids"]
@@ -75,9 +53,16 @@ class Samples:
                 "records": result.get("records", []),
                 "model_id": result.get("model", self.settings.model),
                 "model_digest": job.get("model_digest"),
-                "classifier_model": self.settings.model,
-                "classifier_digest": self.settings.model_digest,
-                "prompt_version": "workflow-v2",
+                "sale_order_id": payload.get("sale_order_id"),
+                "routing": routing or {},
+                "steps": steps or [],
+                "classifier_model": "tfidf-logistic-regression",
+                "classifier_digest": (
+                    hashlib.sha256(self.settings.router_model.read_bytes()).hexdigest()
+                    if self.settings.router_model.is_file()
+                    else None
+                ),
+                "prompt_version": "workflow-v3",
             }
         )
         serialized = json.dumps(content, ensure_ascii=False, sort_keys=True)
@@ -85,7 +70,8 @@ class Samples:
         sample_id, now = str(uuid4()), time.time()
         with self.store.connect() as db:
             db.execute(
-                """INSERT INTO training_samples(sample_id,request_pk,tenant_id,company_id,subject_id,source_revision,content,created_at,expires_at)
+                """INSERT INTO
+              training_samples(sample_id,request_pk,tenant_id,company_id,subject_id,source_revision,content,created_at,expires_at)
               VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(request_pk) DO NOTHING""",
                 (
                     sample_id,
@@ -102,11 +88,14 @@ class Samples:
         return sample_id
 
     def list(self, ctx, state="pending"):
-        """Return at most 100 permitted samples to an explicit dataset administrator."""
         require(ctx, "dataset_admin")
         with self.store.connect() as db:
             rows = db.execute(
-                "SELECT * FROM training_samples WHERE tenant_id=? AND review_state=? AND expires_at>? ORDER BY created_at LIMIT 100",
+                (
+                    "SELECT * FROM training_samples WHERE tenant_id=? AND "
+                    "review_state=? AND expires_at>? ORDER BY created_at "
+                    "LIMIT 100"
+                ),
                 (ctx["tenant_id"], state, time.time()),
             ).fetchall()
         return [
@@ -116,17 +105,13 @@ class Samples:
         ]
 
     def review(self, ctx, sample_id, review):
-        """Commit an explicit reviewer decision for a currently scoped sample.
-
-        review is a validated SampleReview; corrected answers replace labels only
-        for approved export, never rewrite the observed answer or original audit.
-        Returns updated status, or denies foreign/expired samples. Audit intent is
-        committed with the review, without copying corrected content into logs.
-        """
         require(ctx, "dataset_admin")
         with self.store.connect() as db:
             row = db.execute(
-                "SELECT * FROM training_samples WHERE sample_id=? AND tenant_id=? AND expires_at>?",
+                (
+                    "SELECT * FROM training_samples WHERE sample_id=? AND "
+                    "tenant_id=? AND expires_at>?"
+                ),
                 (sample_id, ctx["tenant_id"], time.time()),
             ).fetchone()
             if not row:
@@ -138,7 +123,11 @@ class Samples:
             ):
                 raise ServiceError(422, "sample_answer_missing")
             db.execute(
-                "UPDATE training_samples SET review_state=?,reviewed_by=?,reviewed_at=?,review_reason=?,corrected_answer=? WHERE sample_id=?",
+                (
+                    "UPDATE training_samples SET "
+                    "review_state=?,reviewed_by=?,reviewed_at=?,review_reason=?,corrected_answer=?"
+                    " WHERE sample_id=?"
+                ),
                 (
                     review.state,
                     ctx["subject_id"],
@@ -160,12 +149,6 @@ class Samples:
         return {"sample_id": sample_id, "state": review.state}
 
     def export(self, ctx):
-        """Return approved current-scope labels as independent JSONL records.
-
-        ctx must hold dataset_admin and current content roles. Expired or revoked
-        source citations are excluded. Each row includes stable sample provenance;
-        pending/rejected samples and observed incorrect answers are never promoted.
-        """
         require(ctx, "dataset_admin")
         from ai_center.services.rag.documents import Documents
 
@@ -198,7 +181,6 @@ class Samples:
         return "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in records)
 
     def cleanup(self):
-        """Expire sample content independently from immutable retained audit metadata."""
         with self.store.connect() as db:
             db.execute(
                 "DELETE FROM training_samples WHERE expires_at<=?", (time.time(),)

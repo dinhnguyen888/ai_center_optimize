@@ -1,19 +1,20 @@
-"""Per-request identity dependencies; models never supply actor permissions."""
+from fastapi import Depends, Header, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from fastapi import Request, Header
 from ai_center.delegation import actor_context
 
+bearer = HTTPBearer(auto_error=False)
 
-def context(request: Request, authorization: str | None = Header(default=None)):
-    """Reload the registered key and signed actor for every HTTP request.
 
-    Credentials are used transiently. The returned context intersects current
-    bridge grants with signed Odoo roles; untrusted JSON cannot elevate access.
-    """
+def context(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    x_ai_actor: str | None = Header(default=None),
+):
     state = request.app.state
     ctx = actor_context(
-        state.registry.authenticate(authorization),
-        request.headers.get("x-ai-actor"),
+        state.registry.authenticate(request.headers.get("authorization")),
+        x_ai_actor,
         state.settings,
     )
     request.state.context = ctx

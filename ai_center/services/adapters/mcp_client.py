@@ -1,17 +1,12 @@
-"""Signed, bounded Model Context Protocol calls from AI service to Odoo.
-
-MCP exposes named tools, not arbitrary ORM methods. The API credential authenticates
-an approved bridge; a signed action envelope binds the current delegated actor,
-company, tool arguments and idempotency ID. Unknown write outcomes are not retried.
-"""
-
 import json
 import time
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
 from ai_center.delegation import secret, sign
 from ai_center.models.schemas import ServiceError
+from ai_center.services.adapters.mcp_config import mcp_server
 
 WRITE_TOOLS = frozenset(
     {
@@ -27,17 +22,16 @@ WRITE_TOOLS = frozenset(
 
 
 def call(settings, ctx, company, tool, arguments, action_id, seconds):
-    """Call one allowlisted Odoo tool with server-owned actor/action metadata.
-
-    ctx must contain a verified delegated Odoo UID. company is validated by the
-    shared gateway. Returns structured tool data after Odoo commits its transaction.
-    Transport failures on writes are outcome_unknown, never asserted as no-op.
-    No credentials, raw exception or remote body is written into audit logs.
-    """
-    if not settings.odoo_url or not ctx.get("odoo_uid"):
+    if not ctx.get("odoo_uid"):
         raise ServiceError(503, "odoo_not_configured")
     try:
-        key = settings.odoo_key_file.read_text().strip()
+        server = mcp_server(settings, "odoo")
+        if tool not in server["tools"]:
+            raise ServiceError(403, "mcp_tool_disabled")
+        path = Path(server["key_file"])
+        if path.is_symlink() or path.stat().st_mode & 0o077:
+            raise ServiceError(503, "mcp_key_permissions")
+        key = path.read_text().strip()
         now = int(time.time())
         envelope = {
             "aud": "odoo-mcp",
@@ -58,7 +52,7 @@ def call(settings, ctx, company, tool, arguments, action_id, seconds):
             "params": {"name": tool, "arguments": arguments},
         }
         request = Request(
-            settings.odoo_url.rstrip("/") + "/ai_intergration/mcp",
+            server["url"],
             data=json.dumps(payload).encode(),
             headers={
                 "Content-Type": "application/json",

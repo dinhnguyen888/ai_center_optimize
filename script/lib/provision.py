@@ -1,21 +1,15 @@
-"""Private installer state, model acquisition and service configuration.
-
-Qwen runs local inference and Qdrant stores vectors for retrieval-augmented
-generation (RAG). Installation never
-starts training, enables sample collection, or treats model output as authority.
-"""
 
 import argparse
 import hashlib
 import ipaddress
 import json
 import os
-from pathlib import Path
 import pwd
 import re
 import secrets
 import shutil
 import subprocess
+from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 CONFIG = Path("/etc/ai-center/deployment.json")
@@ -25,7 +19,6 @@ ODOO = Path("/opt/odoo-center")
 
 
 def private_json(path, value):
-    """Atomically persist private operator configuration without printing contents."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(value, indent=2) + "\n")
@@ -34,14 +27,14 @@ def private_json(path, value):
 
 
 def initialize():
-    """Create stable first-install credentials; reruns never rotate existing keys."""
     if CONFIG.exists():
         if CONFIG.stat().st_mode & 0o077:
             raise SystemExit("Deployment configuration must be mode 0600")
         return
     if (CONFIG.parent / "production.env").exists():
         raise SystemExit(
-            "An earlier installation exists. Migrate its private settings before using the new installer."
+            "An earlier installation exists. Migrate its private settings "
+            "before using the new installer."
         )
     bind = os.environ.get("ODOO_BIND", "127.0.0.1")
     address = ipaddress.IPv4Address(bind)
@@ -69,7 +62,6 @@ def initialize():
 
 
 def managed(directory):
-    """Refuse adoption of an unrelated prefix; never remove its existing files."""
     marker = directory / ".ai-center-managed"
     if directory.exists() and any(directory.iterdir()) and not marker.exists():
         raise SystemExit(
@@ -81,7 +73,6 @@ def managed(directory):
 
 
 def configure_odoo(config):
-    """Render a Linux host-network stack: database and AI remain loopback-only."""
     managed(ODOO)
     ODOO.chmod(0o700)
     addons = ODOO / "addons"
@@ -120,14 +111,15 @@ max_cron_threads = 1
 proxy_mode = False
 limit_time_real = 360
 """)
-    # The parent directory is root-only; the bind-mounted file must be readable by Odoo.
+
     (ODOO / "odoo.conf").chmod(0o644)
     (ODOO / "compose.yaml").write_text(
         """services:
   db:
     image: postgres:15
     network_mode: host
-    command: ["postgres", "-p", "55432", "-c", "listen_addresses=127.0.0.1", "-c", "shared_buffers=64MB", "-c", "max_connections=30"]
+    command: ["postgres", "-p", "55432", "-c", "listen_addresses=127.0.0.1",
+      "-c", "shared_buffers=64MB", "-c", "max_connections=30"]
     environment:
       POSTGRES_USER: odoo
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?private password required}
@@ -174,7 +166,6 @@ volumes:
 
 
 def registry(config):
-    """Register only the trusted Odoo bridge; user roles remain signed per request."""
     if not (PREFIX / "api-venv/bin/python").exists():
         return
     import sys
@@ -210,14 +201,12 @@ def registry(config):
 
 
 def own(path):
-    """Give only runtime state to the unprivileged service account."""
     account = pwd.getpwnam("ai-center")
     os.chown(path, account.pw_uid, account.pw_gid)
     path.chmod(0o700 if path.is_dir() else 0o600)
 
 
 def runtime(config):
-    """Create conservative base-model budgets and service units without training."""
     account = pwd.getpwnam("ai-center")
     os.chown("/etc/ai-center", 0, account.pw_gid)
     Path("/etc/ai-center").chmod(0o750)
@@ -227,7 +216,7 @@ def runtime(config):
         private_json(
             budget,
             dict(
-                passed=True,
+                passed=False,
                 languages=["en", "vi"],
                 model_digest="a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67",
                 max_utf8_bytes=320,
@@ -235,9 +224,32 @@ def runtime(config):
                 framing_token_reserve=64,
                 context_tokens=2048,
                 max_output_tokens=96,
-                provenance="Conservative ceilings previously measured on the target N3710; requalify on new hardware.",
+                provenance=(
+                    "Chưa đo prompt mới. Cần artifact đã kiểm chứng trên máy đích."
+                ),
             ),
         )
+
+    for variable, destination in (
+        ("AI_ROUTER_ARTIFACT", STATE / "router.json"),
+        ("AI_PROMPT_BUDGET_ARTIFACT", budget),
+    ):
+        source = os.environ.get(variable)
+        if source:
+            shutil.copyfile(Path(source).resolve(strict=True), destination)
+            own(destination)
+    mcp_path = CONFIG.parent / "mcp_servers.json"
+    if not mcp_path.exists():
+        mcp = json.loads(
+            (REPO / "ai_center/config/mcp_servers.example.json").read_text()
+        )
+        mcp["servers"]["odoo"].update(
+            url=config["odoo_url"].rstrip("/") + "/ai_intergration/mcp",
+            key_file=str(STATE / "odoo.key"),
+        )
+        private_json(mcp_path, mcp)
+        os.chown(mcp_path, 0, account.pw_gid)
+        mcp_path.chmod(0o640)
     secret = STATE / "delegation.key"
     if not secret.exists():
         secret.write_text(config["delegation_secret"] + "\n")
@@ -260,6 +272,13 @@ def runtime(config):
     rules.chmod(0o644)
     values = dict(
         AI_DATA_DIR=STATE,
+        AI_ROUTER_MODEL=STATE / "router.json",
+        AI_ROUTER_THRESHOLD="0.70",
+        AI_ROUTER_MARGIN="0.15",
+        AI_CLARIFICATION_LIMIT=3,
+        AI_MCP_SERVERS=mcp_path,
+        AI_A2A_URL="http://127.0.0.1:8000/a2a",
+        AI_CODEX_WORKERS=2,
         AI_REGISTRY=STATE / "clients.json",
         AI_PROMPT_BUDGET=budget,
         AI_OLLAMA_URL="http://127.0.0.1:11434",
@@ -294,7 +313,7 @@ def runtime(config):
         .replace("@AI_PREFIX@", str(PREFIX))
         .replace("@AI_STATE_ROOT@", "/var/lib/ai-center")
     )
-    # Codex requires outbound provider access; Ollama and Qdrant remain loopback-bound.
+
     unit = unit.replace("IPAddressDeny=any\n", "").replace(
         "IPAddressAllow=localhost\n", ""
     )
@@ -316,7 +335,9 @@ def runtime(config):
         [
             str(PREFIX / "api-venv/bin/python"),
             "-c",
-            "from ai_center.settings import Settings; from ai_center.services.adapters.inference import Inference; Inference(Settings.from_env()).verify()",
+            "from ai_center.settings import Settings; "
+            "from ai_center.services.adapters.inference import Inference; "
+            "Inference(Settings.from_env()).verify()",
         ],
         cwd=REPO,
         env=dict(os.environ, **{k: str(v) for k, v in values.items()}),
@@ -325,7 +346,6 @@ def runtime(config):
 
 
 def main():
-    """Dispatch explicitly named installer steps; never emit credential values."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "step",

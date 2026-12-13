@@ -1,13 +1,13 @@
-"""HTTP routes for health; heavy work stays in the durable worker."""
+from fastapi import APIRouter
 
+from ai_center.models.schemas import ServiceError
+from ai_center.services.adapters.inference import decision_input
+from ai_center.services.adapters.mcp_config import mcp_server
+from ai_center.services.adapters.prompts import system_prompt
 from ai_center.services.orchestration.worker import check_resources
 
 
-from fastapi import APIRouter
-
-
 def build_router(app):
-    """Bind routes to one application instance without process-global state."""
     router = APIRouter()
     settings = app.state.settings
     audit = app.state.audit
@@ -15,11 +15,6 @@ def build_router(app):
 
     @router.get("/health/live")
     def live():
-        """Return process liveness for private supervision without loading any model.
-
-        Takes no user input and returns only alive/business-disabled flags. It
-        does not assert component readiness, access permissions or answer quality;
-        deployment restricts this HTTP listener to encrypted private ingress."""
         return {
             "status": "alive",
             "business_operations": "configured" if settings.odoo_url else "disabled",
@@ -27,16 +22,17 @@ def build_router(app):
 
     @router.get("/health/ready")
     def ready():
-        """Report readiness only when required local dependencies and headroom pass.
-
-        Uses deployment settings, current private registry, calibrated prompt
-        budget and expected model digest.
-        Returns ready/business-disabled flags without paths or credentials; any
-        failed dependency returns a sanitized 503. No model is loaded by this check."""
         audit.guard()
         registry.rows()
         check_resources(settings)
-        app.state.engine.budget()
+        app.state.execution.classifier.load()
+        budget = app.state.engine.budget()
+        prompt, _ = decision_input("Xin chào", [])
+        minimum = system_prompt(settings, "qwen") + "\n" + prompt
+        if len(minimum.encode()) > budget["max_utf8_bytes"]:
+            raise ServiceError(503, "prompt_budget_outdated")
+        mcp_server(settings, "odoo")
+        mcp_server(settings, "ai_service")
         app.state.engine.verify()
         return {
             "status": "ready",

@@ -1,27 +1,14 @@
-"""Private stdio MCP server exposing per-job AI tools to the Codex CLI.
-
-MCP means Model Context Protocol. The parent writes a private context file with
-server-owned settings/job metadata. Each tool call reloads current authorization
-and uses the same durable trace and tool gateway as Qwen workflows.
-"""
-
 import argparse
 import json
 import sys
 from dataclasses import fields
 from pathlib import Path
 
-from ai_center.settings import Settings
 from ai_center.models.schemas import ServiceError
+from ai_center.settings import Settings
 
 
 def main():
-    """Serve bounded newline JSON-RPC on stdio for one private Codex job.
-
-    --context is a 0600 file created by the parent adapter. Returns only MCP
-    responses on stdout; no keys/context are printed. Child initialization creates
-    no worker/lifespan. Requests cannot override actor/company/settings. EOF exits.
-    """
     parser = argparse.ArgumentParser()
     parser.add_argument("--context", required=True, type=Path)
     args = parser.parse_args()
@@ -34,8 +21,8 @@ def main():
         if isinstance(getattr(defaults, field.name), Path):
             values[field.name] = Path(values[field.name])
     from ai_center.main import create_app
-    from ai_center.services.tools.tools import Tools
     from ai_center.services.orchestration.trace import Trace
+    from ai_center.services.tools.tools import Tools
 
     app = create_app(Settings(**values))
     execution = app.state.execution

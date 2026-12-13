@@ -1,49 +1,19 @@
-"""One permission-checked tool registry for Qwen and Codex workflows.
-
-Tools are named deterministic operations, not arbitrary Python or ORM dispatch.
-Every call records requested/started/completed spans; model arguments cannot change
-actor identity, company, roles, tool definitions or the remaining job deadline.
-"""
-
 import time
-from datetime import date
-from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import ValidationError
 
 from ai_center.auth import require
 from ai_center.models.schemas import ServiceError
-
+from ai_center.models.tool_schemas import (
+    DEFINITIONS,
+)
 from ai_center.services.adapters import mcp_client
+from ai_center.services.adapters.mcp_config import mcp_server
+
 from . import regex_tools
 
 
-from ai_center.models.tool_schemas import (
-    AddLine,
-    DeleteLine,
-    LookupInput,
-    OrderRef,
-    PartnerRef,
-    PriceHistory,
-    RegexInput,
-    SaleCreate,
-    SaleDelete,
-    SaleRead,
-    SaleSearch,
-    SaleUpdate,
-    SaleValues,
-    Search,
-    StockInput,
-    UpdateLine,
-)
-
-
 def portable_schema(model):
-    """Inline local Pydantic refs before schemas are nested in Ollama's action union.
-
-    JSON pointers otherwise point at a missing root $defs after composition. All
-    schemas here are static, nonrecursive application models; no external ref loads.
-    """
     schema = model.model_json_schema()
     definitions = schema.get("$defs", {})
 
@@ -65,7 +35,6 @@ def portable_schema(model):
 
 
 def definitions_for_roles(roles):
-    """Expose the same role-filtered schemas to serving, training and offline eval."""
     return [
         {
             "name": name,
@@ -78,40 +47,40 @@ def definitions_for_roles(roles):
 
 
 class Tools:
-    """Use current job authority for each tool, including calls made by MCP children."""
-
     def __init__(self, documents, trace, ctx, job, payload, refresh=None):
-        """Bind server-owned job/context and dependencies; refresh rechecks revocation.
-
-        No model or side effect starts at construction. Refresh must return the
-        same current actor; missing/changed authorization fails before dispatch.
-        """
         self.documents, self.trace = documents, trace
         self.ctx, self.job, self.payload, self.refresh = ctx, job, payload, refresh
         self.settings = documents.store.settings
 
     def definitions(self):
-        """Return JSON Schema descriptions only for currently granted tools."""
-        return definitions_for_roles(self.ctx["role_ids"])
+        roles = self.ctx["role_ids"]
+        if self.job.get("read_only"):
+            roles = [
+                role for role in roles if role not in ("odoo_write", "odoo_delete")
+            ]
+        definitions = definitions_for_roles(roles)
+        if any(tool["name"].startswith("odoo_") for tool in definitions):
+            enabled = set(mcp_server(self.settings, "odoo")["tools"])
+            definitions = [
+                tool
+                for tool in definitions
+                if not tool["name"].startswith("odoo_") or tool["name"] in enabled
+            ]
+        return definitions
 
     def call(self, name, arguments):
-        """Validate and trace one tool call, then return bounded structured content.
-
-        name/arguments come from a model but never supply identity or authority.
-        Returns evidence, regex matches or confirmed Odoo tool results. Unknown
-        tools/arguments, revoked grants, deadline or IO failures propagate explicitly.
-        """
         tag = name if isinstance(name, str) and name in DEFINITIONS else "unknown_tool"
         self.trace.emit("tool.decision.recorded", {"tool": tag, "next_action": "tool"})
 
         def execute(action_id, arguments=arguments):
-            """Execute the validated operation with a server-generated idempotency ID."""
             if self.refresh:
                 self.ctx = self.refresh()
             if time.time() >= self.job["deadline_at"]:
                 raise ServiceError(504, "deadline_exceeded")
             if name not in DEFINITIONS:
                 raise ServiceError(422, "unknown_tool")
+            if self.job.get("read_only") and name in mcp_client.WRITE_TOOLS:
+                raise ServiceError(403, "agent_read_only")
             model, role, _ = DEFINITIONS[name]
             require(self.ctx, role, self.payload["company_id"])
             if (
@@ -144,7 +113,10 @@ class Tools:
             if name in mcp_client.WRITE_TOOLS:
                 with self.documents.store.connect() as db:
                     unknown = db.execute(
-                        "SELECT 1 FROM trace_events WHERE request_pk=? AND event='action.unknown' LIMIT 1",
+                        (
+                            "SELECT 1 FROM trace_events WHERE request_pk=? AND "
+                            "event='action.unknown' LIMIT 1"
+                        ),
                         (self.job["request_pk"],),
                     ).fetchone()
                 if unknown:

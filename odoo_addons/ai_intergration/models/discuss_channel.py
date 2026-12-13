@@ -53,7 +53,9 @@ class DiscussChannel(models.Model):
             question = html2plaintext(message.body or "").strip()
             if message.attachment_ids:
                 raise UserError(
-                    _("AI chat does not process file attachments. Use document ingestion instead.")
+                    _(
+                        "AI chat does not process file attachments. Use document ingestion instead."
+                    )
                 )
             if question:
                 stamp = message.create_date.strftime("%Y%m%dT%H%M%SZ")

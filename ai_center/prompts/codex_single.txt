@@ -1,0 +1,5 @@
+Xử lý yêu cầu khó trong một agent, dùng duy nhất các tool MCP ai_service được cấp.
+Không tạo subagent, không chia việc sang A2A. CRUD nhiều model và phân tích/so sánh
+phải dựa trên kết quả tool thực tế. Không chạy shell hoặc đọc file cục bộ.
+Tra knowledge_search để biết cú pháp chart XML trước khi tạo chart.
+Trả JSON có đúng trường answer. Nêu nguồn và giới hạn dữ liệu trong đáp án.

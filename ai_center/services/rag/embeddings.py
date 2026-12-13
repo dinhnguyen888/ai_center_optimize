@@ -1,22 +1,9 @@
-"""Configured Ollama embeddings for retrieval-augmented generation.
-
-An embedding maps text to a fixed-size numeric vector. Documents and queries must
-use the same configured embedding model/dimension. This optional model is distinct
-from Qwen; it is loaded serially and unloaded after each bounded call on this VPS.
-"""
-
 import math
 
 from ai_center.models.schemas import ServiceError
 
 
 def embed(engine, texts, seconds):
-    """Embed at most 32 bounded strings through the existing loopback transport.
-
-    engine supplies settings and a deadline-bounded JSON client. Returns finite
-    dimension-checked vectors. Missing configuration/invalid output fails rather
-    than substituting fake/hash embeddings. Qwen is unloaded before this work.
-    """
     settings = engine.settings
     if not settings.embedding_model:
         raise ServiceError(503, "embedding_not_configured")
