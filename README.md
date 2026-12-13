@@ -2,10 +2,7 @@
 
 Role-aware OdooBot assistant with local Qwen, Codex, MCP tools and Markdown RAG.
 
-[Architecture](ai_center/flow.md) ·
-[Execution entry point](ai_center/services/orchestration/execution.py) ·
-[Tasks](ai_center/tasks.md) ·
-[Local progress](.agents/tracking.md)
+[Execution entry point](ai_center/services/orchestration/execution.py)
 
 ## Project structure
 
@@ -68,7 +65,7 @@ streaming or push notifications.
 
 ## Architecture diagrams
 
-Read top to bottom. [Flow documentation](ai_center/flow.md) includes source links.
+Read top to bottom.
 Previous diagrams remain locally in the ignored
 `.docs/archive/2026-12-13/` directory.
 
