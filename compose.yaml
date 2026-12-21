@@ -1,6 +1,26 @@
 services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${CECA_DB_NAME:-ceca_center}
+      POSTGRES_DB: ${CECA_DB_NAME:-ceca_center}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${CECA_DB_NAME:-ceca_center} -d ${CECA_DB_NAME:-ceca_center}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
   api:
     build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      AI_DATABASE_URL: "host=db dbname=${CECA_DB_NAME:-ceca_center} user=${CECA_DB_NAME:-ceca_center}"
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     env_file: ${AI_ENV_FILE:-./runtime.env}
     ports:
       - "127.0.0.1:8002:8000"
@@ -12,4 +32,5 @@ services:
     cap_drop:
       - ALL
 volumes:
+  postgres-data:
   ai-center-data:

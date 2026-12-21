@@ -1,4 +1,25 @@
-# AI Center
+# CECA Center
+
+**[Bàn giao dự án · Hướng phát triển, tiến độ và việc tiếp theo](HANDOFF.md)**
+
+[Provider, agent, tool và nâng cấp từ ai_center](AI_FRAMEWORK.md)
+
+[CLI, workflow, job và báo cáo chi phí AI](OPERATIONS.md)
+
+[CECA CLI và TUI · menu addon, cấu hình, API key và workflow gọi AI](TERMINAL.md)
+
+[ORM, security và AI capabilities](ORM_SECURITY_AI.md) · [Addon mẫu study](custom_addons/study/__init__.py)
+
+[Quan hệ và recordset](ORM_SECURITY_AI.md#quan-hệ-recordset-và-cache) · [Cấu hình theo addon](ORM_SECURITY_AI.md#cấu-hình-theo-addon) · [Phạm vi chuyển đổi](ORM_SECURITY_AI.md#phạm-vi-đã-chuyển-đổi)
+
+[Phát triển addon, vòng đời và triển khai VPS](ADDONS.md) · [Skill cho AI](.agents/skills/ceca-center-addon/SKILL.md)
+
+Generic startup synchronizes addon versions in PostgreSQL. Back up before upgrading.
+Use `python -m ceca_center.modules plan` to inspect environment dependencies and
+`python -m ceca_center.modules status` for the last committed database state.
+After CLI install or uninstall, PostgreSQL selection takes priority over AI_ADDONS.
+See [module CLI and inheritance](ADDONS.md#cli) for switching back.
+See [upgrade and rollback](ADDONS.md#vòng-đời) before changing versions.
 
 Reusable FastAPI backend with Google OpenID Connect, server-managed permissions, durable conversations, LangGraph orchestration and permission-aware RAG. The default runtime has no Odoo, Codex CLI, local classifier or Ollama startup dependency.
 
@@ -9,7 +30,9 @@ Python 3.11 or later:
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e .
-export AI_DATA_DIR=/tmp/ai-center-dev
+# Use an existing dedicated database owned by the application role.
+export AI_DATABASE_URL='dbname=ceca_center'
+export AI_DATA_DIR=/tmp/ceca-center-dev
 export AI_REGISTRY=$AI_DATA_DIR/clients.json
 export AI_PUBLIC_URL=http://localhost:8000
 export AI_ALLOWED_HOSTS=localhost,127.0.0.1
@@ -20,11 +43,11 @@ export AI_MIN_DISK_GB=1
 export AI_PROVIDER_URL=http://127.0.0.1:8001/v1
 export AI_PROVIDER_MODEL=codex
 mkdir -p "$AI_DATA_DIR"
-.venv/bin/python -m ai_center.clients --registry "$AI_REGISTRY" create \
+.venv/bin/python -m ceca_center.clients --registry "$AI_REGISTRY" create \
   --tenant demo --subject operator \
   --roles service_user,document_admin,dataset_admin \
   --companies default --key-file "$AI_DATA_DIR/operator.key"
-.venv/bin/uvicorn ai_center.main:create_app --factory --host 127.0.0.1 --port 8000 --workers 1
+.venv/bin/uvicorn ceca_center.main:create_app --factory --host 127.0.0.1 --port 8000 --workers 1
 ```
 
 Use a writable private path outside `/tmp` for persistent deployment. Service credentials live in mode-0600 files; API requests use `Authorization: Bearer <key>`. Open `/docs` using Basic Auth username `admin` and the service key as password. The key must have `dataset_admin`; `/openapi.json` has the same restriction.
@@ -34,22 +57,28 @@ Use a writable private path outside `/tmp` for persistent deployment. Service cr
 ## Modules
 
 ```text
-ai_center/
+ceca_center/
   main.py                 Default entry point and optional integration selection
+  modules.py              Module management CLI
+  orm.py                  Public ORM imports
+  core/                   FastAPI composition, registry, ORM and lifecycle
   runtime/
-    app.py                FastAPI composition and lifespan
     identity.py           Google identities, memberships, opaque sessions, shared limits
     login.py              OIDC login, session, logout and tenant switch
     boundary.py           Authentication, CSRF, real body limits, CORS and host checks
-    provider.py           OpenAI-compatible streaming and embedding adapter
-    conversations.py      Owner-scoped turns, retention, idempotency and durable leases
-    graph.py              LangGraph authorization, retrieval, generation and commit
-    api.py                Conversations, knowledge ingestion and feedback APIs
     import_knowledge.py   Licensed Markdown corpus importer
-  models/                 Shared SQLite queue, migrations and audit outbox
+  addons/
+    ai_base/              Capability catalog and configured provider
+    chat/                 Conversations, durable leases, graph and API
+    knowledge/            Document API, ingestion handler and lexical retrieval
+    datasets/             Training tables and dataset review
+    feedback/             Consent and feedback export
+    prompts/              Prompt rendering
+  models/                 Shared PostgreSQL queue, migrations and audit outbox
   services/rag/           Versioned Markdown, lexical retrieval and optional Qdrant
   integrations/odoo/      Explicit compatibility application; not mounted by default
   services/               Retained dataset review, provider and Odoo tool components
+custom_addons/            Customer features including study_grade inheritance example
 examples/knowledge/       Small explicitly labeled corpus fixture, not a production dataset
 tests/                    Isolated authentication, RAG, streaming and provider tests
 ```
@@ -69,7 +98,7 @@ The provider is injected through `create_app(settings, provider=...)`; an adapte
 
 ## Authentication and authorization
 
-Copy and edit [runtime.env.example](ai_center/runtime.env.example). Google login needs `AI_GOOGLE_CLIENT_ID`, `AI_GOOGLE_CLIENT_SECRET` and a stable random `AI_OAUTH_SESSION_SECRET` of at least 32 characters. Register the exact redirect URI `${AI_PUBLIC_URL}/auth/google/callback` in Google Cloud.
+Copy and edit [runtime.env.example](ceca_center/runtime.env.example). Google login needs `AI_GOOGLE_CLIENT_ID`, `AI_GOOGLE_CLIENT_SECRET` and a stable random `AI_OAUTH_SESSION_SECRET` of at least 32 characters. Register the exact redirect URI `${AI_PUBLIC_URL}/auth/google/callback` in Google Cloud.
 
 Authlib handles authorization code + PKCE, one-use state and OIDC nonce/signature/issuer/audience/expiry validation. Google `sub` identifies an account; email is profile metadata. A verified first login creates a private personal tenant with `service_user` and `document_admin`. It never grants dataset administration or joins an organization by matching an email suffix. `AI_GOOGLE_ALLOWED_DOMAINS`, when set, checks Google's verified `hd` claim.
 
@@ -85,7 +114,7 @@ The API uses opaque expiring sessions stored as digests on the server. Browser c
 Operators manage memberships through a trusted shell, not public registration fields:
 
 ```bash
-python -m ai_center.runtime.identity --user google:USER_ID --tenant TENANT_ID \
+python -m ceca_center.runtime.identity --user google:USER_ID --tenant TENANT_ID \
   --roles service_user,document_admin --workspaces default
 ```
 
@@ -113,7 +142,7 @@ SSE events are `sources`, `delta`, `completed` and `failed`, with heartbeats whi
 
 Use a known conversation ID and client request ID for retries. A completed identical request replays its stored answer; changed input under the same ID returns 409. Failed requests need a new request ID. `stream=false` waits for the same graph and returns a JSON answer. GET/DELETE `/api/v1/conversations/{id}` are tenant- and owner-scoped. Default retention is 30 days; conversation history is not a model-training corpus.
 
-LangGraph coordinates one generation through `authorize -> retrieve -> generate -> commit`. Completed turns and leases are durable in SQLite. This version does not resume a half-finished model generation from a LangGraph checkpoint.
+LangGraph coordinates one generation through `authorize -> retrieve -> generate -> commit`. Completed turns and leases are durable in PostgreSQL. This version does not resume a half-finished model generation from a LangGraph checkpoint.
 
 ### Existing OpenAI-style clients
 
@@ -125,13 +154,13 @@ The same LangGraph, authorization, leases and durable turns handle these calls. 
 
 POST `/api/v1/knowledge` with `workspace_id`, `title`, UTF-8 `markdown`, `source` and `license`. Ingestion is queued; use the returned request reference at `/api/v1/ai/requests/{request_id}` to inspect completion. GET `/api/v1/knowledge` lists active permitted documents. Existing `/api/v1/documents` version/access/withdraw routes remain available; their `company_id` field is a legacy alias for workspace scope.
 
-The default RAG path uses durable SQLite FTS5 with permission filters. Set **both** `AI_QDRANT_URL` and `AI_EMBEDDING_MODEL` for hybrid retrieval, and configure matching `AI_EMBEDDING_DIMENSIONS`. Set `AI_QDRANT_API_KEY` for a protected Qdrant service. Embeddings come from the configured provider; there are no synthetic embedding fallbacks. Qdrant candidates and lexical results are rechecked against current document grants before use and before streamed deltas. History that cites withdrawn/restricted sources is blocked too. Bytes already delivered to a client cannot be revoked.
+The default RAG path uses durable PostgreSQL full-text search with permission filters. Set **both** `AI_QDRANT_URL` and `AI_EMBEDDING_MODEL` for hybrid retrieval, and configure matching `AI_EMBEDDING_DIMENSIONS`. Set `AI_QDRANT_API_KEY` for a protected Qdrant service. Embeddings come from the configured provider; there are no synthetic embedding fallbacks. Qdrant candidates and lexical results are rechecked against current document grants before use and before streamed deltas. History that cites withdrawn/restricted sources is blocked too. Bytes already delivered to a client cannot be revoked.
 
 Import a local corpus with explicit provenance:
 
 ```bash
-python -m ai_center.runtime.import_knowledge --url http://localhost:8000 \
-  --key-file /tmp/ai-center-dev/operator.key \
+python -m ceca_center.runtime.import_knowledge --url http://localhost:8000 \
+  --key-file /tmp/ceca-center-dev/operator.key \
   --manifest examples/knowledge/manifest.json --workspace default --wait
 ```
 
@@ -144,11 +173,14 @@ The existing Excel review/versioned router/Qwen dataset-release APIs remain as s
 ## Deployment and checks
 
 ```bash
-cp ai_center/runtime.env.example runtime.env
+# First install only. Preserve both env files on subsequent deployments.
+umask 077
+test -e .env || printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env
+test -e runtime.env || cp ceca_center/runtime.env.example runtime.env
 # Edit runtime.env; keep it private and outside version control.
 docker compose up -d --build
 # If using a service key instead of Google, provision one inside the data volume:
-docker compose exec api python -m ai_center.clients \
+docker compose exec api python -m ceca_center.clients \
   --registry /var/lib/ai-center/generic/clients.json create \
   --tenant demo --subject operator --roles service_user,document_admin,dataset_admin \
   --companies default --key-file /var/lib/ai-center/generic/operator.key
@@ -157,12 +189,13 @@ docker compose exec api python -m ai_center.clients \
 The container runs as a non-root user, exposes the API on host loopback port 8002, and stores data in a named volume. Terminate HTTPS at a reverse proxy. Configure explicit hosts/origins and trusted proxy addresses; the application does not trust caller-provided forwarding headers. The model provider inside Docker needs a reachable HTTPS endpoint; container loopback is not the host's loopback.
 
 ```bash
+export AI_TEST_DATABASE_URL='dbname=ceca_center_test'  # dedicated test database with CREATE privilege
 python -m unittest discover -s tests -v
-python -m compileall -q ai_center finetune script odoo_addons
+python -m compileall -q ceca_center finetune odoo_addons
 ```
 
-The SQLite queue/worker deployment is **single-node, one API worker**. Multiple machines require a different shared database/job infrastructure; PostgreSQL/Redis/HA and external security/load review are not claimed here. Readiness checks local persistence and provider configuration, not a successful remote inference. Google credentials and a live model/Qdrant are operator-supplied services.
+The PostgreSQL queue/worker deployment is **single-node, one API worker**. Multiple machines require a different shared database/job infrastructure; Redis/HA and external security/load review are not claimed here. Readiness checks local persistence and provider configuration, not a successful remote inference. Google credentials and a live model/Qdrant are operator-supplied services.
 
-Odoo remains an opt-in compatibility deployment: install `ai_center/requirements-odoo.txt` and explicitly set `AI_PROFILE=odoo`. Existing production env files need that variable before upgrading. Legacy installers configure Odoo; they are not the generic install path.
+Odoo remains an opt-in compatibility deployment: install `ceca_center/requirements-odoo.txt` and explicitly set `AI_PROFILE=odoo`. Existing production env files need that variable before upgrading.
 
-Source evaluation and remaining work: [SOURCE_REVIEW.md](SOURCE_REVIEW.md). Architecture reference: [fastapi-ai-starter](https://github.com/NotBeBarnon/fastapi-ai-starter).
+Architecture reference: [fastapi-ai-starter](https://github.com/NotBeBarnon/fastapi-ai-starter).

@@ -3,6 +3,7 @@
 !/.gitignore
 !**/.env.example
 .venv/
+/build/
 venv/
 __pycache__/
 *.py[cod]
@@ -14,7 +15,7 @@ __pycache__/
 *.onnx
 *.safetensors
 *.gguf
-/ai_center/data/
+/ceca_center/data/
 /finetune/data/*
 
 # Track only the synthetic router dataset, not private data or model artifacts.
@@ -33,11 +34,11 @@ __pycache__/
 Thumbs.db
 
 # Reports and design documents stay local.
-/ai_center/docs/
+/ceca_center/docs/
 **/docs/
 
 # Legacy generated fixtures.
-/ai_center/tests/fixtures/
+/ceca_center/tests/fixtures/
 
 # Ignore hidden directories at every level.
 .*/
@@ -45,3 +46,8 @@ Thumbs.db
 # Publish the container context rules; keep operator credentials private.
 !/.dockerignore
 /runtime.env
+!/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/ceca-center-addon/

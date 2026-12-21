@@ -15,7 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 from uuid import uuid4
 
-from ai_center.models.schemas import ServiceError
+from ceca_center.models.schemas import ServiceError
 
 SCHEMA = {
     "type": "object",
@@ -105,7 +105,7 @@ class Nightly:
         with self.store.connect() as db:
             db.execute("BEGIN")
             jobs = db.execute(
-                "SELECT * FROM requests WHERE state IN ('succeeded','needs_input','failed','timed_out','denied') AND finished_at<=? ORDER BY accepted_at",
+                "SELECT * FROM requests WHERE state IN ('succeeded','needs_input','failed','timed_out','denied') AND finished_at<=%s ORDER BY accepted_at",
                 (cutoff,),
             ).fetchall()
             for row in jobs:
@@ -113,12 +113,12 @@ class Nightly:
                 trace = [
                     dict(r, metadata=json.loads(r["metadata"]))
                     for r in db.execute(
-                        "SELECT seq,span_id,parent_span_id,event,metadata FROM trace_events WHERE request_pk=? AND timestamp<=? ORDER BY seq",
+                        "SELECT seq,span_id,parent_span_id,event,metadata FROM trace_events WHERE request_pk=%s AND timestamp<=%s ORDER BY seq",
                         (row["request_pk"], cutoff),
                     )
                 ]
                 sample = db.execute(
-                    "SELECT sample_id,source_revision,content,review_state FROM training_samples WHERE request_pk=? AND expires_at>? AND review_state!='rejected'",
+                    "SELECT sample_id,source_revision,content,review_state FROM training_samples WHERE request_pk=%s AND expires_at>%s AND review_state!='rejected'",
                     (row["request_pk"], cutoff),
                 ).fetchone()
                 pack = {
@@ -135,7 +135,7 @@ class Nightly:
                 }
                 revision = digest(pack)
                 checkpoint = db.execute(
-                    "SELECT output_path,output_hash FROM extraction_checkpoints WHERE source_id=? AND source_revision=? AND extraction_version=?",
+                    "SELECT output_path,output_hash FROM extraction_checkpoints WHERE source_id=%s AND source_revision=%s AND extraction_version=%s",
                     (pack["source_id"], revision, self.version),
                 ).fetchone()
                 if checkpoint:
@@ -263,7 +263,7 @@ class Nightly:
         if resume:
             with self.store.connect() as db:
                 old = db.execute(
-                    "SELECT * FROM extraction_runs WHERE run_id=?", (resume,)
+                    "SELECT * FROM extraction_runs WHERE run_id=%s", (resume,)
                 ).fetchone()
             if not old:
                 raise ServiceError(404, "extraction_run_not_found")
@@ -306,7 +306,7 @@ class Nightly:
             manifest = {"version": self.version, "batches": batches, "state": "running"}
             with self.store.connect() as db:
                 db.execute(
-                    "INSERT INTO extraction_runs VALUES(?,?,?,?,?)",
+                    "INSERT INTO extraction_runs VALUES(%s,%s,%s,%s,%s)",
                     (run_id, now, now, "running", json.dumps(manifest)),
                 )
         if manifest["version"] != self.version:
@@ -363,7 +363,7 @@ class Nightly:
                         ):
                             if client:
                                 client.close()
-                            from ai_center.services.adapters.codex import CodexSession
+                            from ceca_center.services.adapters.codex import CodexSession
 
                             client = CodexSession(
                                 self.settings,
@@ -381,7 +381,7 @@ class Nightly:
                     with self.store.connect() as db:
                         for pack in packs:
                             db.execute(
-                                "INSERT OR REPLACE INTO extraction_checkpoints VALUES(?,?,?,?,?,?,?)",
+                                "INSERT INTO extraction_checkpoints VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(source_id,source_revision,extraction_version) DO UPDATE SET run_id=excluded.run_id,output_path=excluded.output_path,output_hash=excluded.output_hash,completed_at=excluded.completed_at",
                                 (
                                     pack["source_id"],
                                     pack["source_revision"],
@@ -402,7 +402,7 @@ class Nightly:
                 finally:
                     with self.store.connect() as db:
                         db.execute(
-                            "UPDATE extraction_runs SET manifest=?,state=? WHERE run_id=?",
+                            "UPDATE extraction_runs SET manifest=%s,state=%s WHERE run_id=%s",
                             (json.dumps(manifest), manifest["state"], run_id),
                         )
             else:
@@ -419,7 +419,7 @@ class Nightly:
                 client.close()
             with self.store.connect() as db:
                 db.execute(
-                    "UPDATE extraction_runs SET manifest=?,state=? WHERE run_id=?",
+                    "UPDATE extraction_runs SET manifest=%s,state=%s WHERE run_id=%s",
                     (json.dumps(manifest), manifest["state"], run_id),
                 )
                 self.store.event(db, {"stage": "nightly_export"}, manifest["state"])

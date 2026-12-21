@@ -12,9 +12,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ai_center.models.schemas import ServiceError
-from ai_center.models.store import Store
-from ai_center.settings import Settings
+from ceca_center.models.schemas import ServiceError
+from ceca_center.models.store import Store
+from ceca_center.settings import Settings
 from finetune.nightly import Nightly
 
 
@@ -24,7 +24,10 @@ def main():
     parser.add_argument("--resume")
     args = parser.parse_args()
     try:
-        print(json.dumps(Nightly(Store(Settings.from_env())).run(args.resume)))
+        from ceca_center.addons.datasets.schema import migrate
+        store = Store(Settings.from_env())
+        migrate(store)
+        print(json.dumps(Nightly(store).run(args.resume)))
     except ServiceError as error:
         print(json.dumps({"error": error.code}), file=sys.stderr)
         raise SystemExit(1)

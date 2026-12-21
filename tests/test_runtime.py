@@ -8,10 +8,11 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from ai_center.main import create_app
-from ai_center.models.schemas import ServiceError
-from ai_center.runtime.identity import COOKIE
-from ai_center.settings import Settings
+from ceca_center.main import create_app
+from pg_fixture import isolated_database
+from ceca_center.models.schemas import ServiceError
+from ceca_center.runtime.identity import COOKIE
+from ceca_center.settings import Settings
 
 
 class FakeProvider:
@@ -37,6 +38,7 @@ class RuntimeTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name)
         self.settings = Settings(
+            database_url=isolated_database(self),
             data_dir=self.path,
             registry=self.path / "clients.json",
             worker_enabled=False,
@@ -111,6 +113,529 @@ class RuntimeTests(unittest.TestCase):
         result = self.app.state.documents.ingest(job, payload, ctx)
         self.app.state.store.finish(job, "succeeded", result)
         return response.json()["document_id"]
+
+    def test_registered_ingestion_worker(self):
+        import time
+        from dataclasses import replace
+
+        app = create_app(replace(self.settings, worker_enabled=True, addons="knowledge"))
+        with TestClient(app, base_url="https://testserver") as client:
+            response = client.post(
+                "/api/v1/knowledge", headers=self.h(),
+                json={"title": "Kiểm tra", "markdown": "# 日本語\n\nTài liệu thử.",
+                      "source": "test", "license": "CC0"},
+            )
+            self.assertEqual(response.status_code, 202, response.text)
+            path = "/api/v1/ai/requests/" + response.json()["request_id"]
+            for _ in range(50):
+                receipt = client.get(path, headers=self.h())
+                self.assertEqual(receipt.status_code, 200, receipt.text)
+                if receipt.json()["state"] not in ("queued", "running"):
+                    break
+                time.sleep(0.1)
+            self.assertEqual(receipt.json()["state"], "succeeded", receipt.text)
+
+    def test_restart_and_empty_selection(self):
+        from dataclasses import replace
+
+        path = "/api/v1/conversations"
+        created = self.client.post(path, json={}, headers=self.h())
+        self.assertEqual(created.status_code, 201)
+        for selection, status in [("", 404), ("chat", 200)]:
+            app = create_app(replace(self.settings, addons=selection), provider=self.provider)
+            with TestClient(app, base_url="https://testserver") as client:
+                result = client.get(path, headers=self.h())
+                self.assertEqual(result.status_code, status)
+                if status == 200:
+                    self.assertIn(created.json()["id"], result.text)
+
+    def test_capability_denies_bad_role_and_untrusted_arguments(self):
+        from dataclasses import replace
+
+        self.add_key("reviewer", "tenant-a", "reviewer", ["dataset_admin"])
+        app = create_app(replace(self.settings, addons="study"), provider=self.provider)
+        registry = app.state.addons
+
+        def env(key):
+            return registry.env(app.state.registry.authenticate("Bearer " + key), "default")
+
+        with self.assertRaisesRegex(ServiceError, "forbidden"):
+            env("reviewer")["study.topic"].search()
+        with self.assertRaisesRegex(ServiceError, "forbidden"):
+            asyncio.run(registry.ai.call(env("reviewer"), "agent", "chat.answer", {"question": "test"}))
+        with self.assertRaisesRegex(ServiceError, "invalid_capability_input"):
+            asyncio.run(registry.ai.call(env("reader"), "agent", "chat.answer",
+                                         {"question": "test", "workspace_id": "other"}))
+        self.assertFalse(self.provider.calls)
+
+    def test_workflow_review_and_recovery(self):
+        from dataclasses import replace
+        from ceca_center.models.schemas import ServiceError
+        self.add_key("checker", "tenant-a", "checker", ["workflow_approver"])
+        app = create_app(replace(self.settings, addons="study_review"))
+        reg = app.state.addons
+        engine = reg.ai.workflows
+
+        def env(user):
+            return reg.env(reg.identity.authenticate("Bearer " + user), "default")
+
+        owner = env("alice")
+        key = engine.start(owner, "study.propose", {"title": "日本語"})
+        self.assertTrue(engine.claim())
+        self.assertFalse(engine.tick())
+        with reg.store.connect() as db:
+            db.execute("UPDATE ai_runs SET due=0 WHERE id=%s", (key,))
+        engine.tick()
+        engine.tick()
+        review = env("checker")
+        self.assertEqual(engine.manage(review, key)["state"], "waiting")
+        for user in ("alice", "bob", "reader"):
+            with self.assertRaises(ServiceError):
+                engine.manage(env(user), key, "approve", 2)
+        with self.assertRaises(ServiceError):
+            engine.manage(review, key, "approve", 1)
+        engine.manage(review, key, "approve", 2)
+        with self.assertRaises(ServiceError):
+            engine.manage(review, key, "approve", 2)
+        engine.tick()
+        result = engine.manage(owner, key)
+        self.assertEqual(result["state"], "succeeded", result)
+        self.assertEqual(owner["study.topic"].read(result["data"]["topic"])["title"], "日本語")
+        draft = engine.start(owner, "study.propose", {"title": "draft", "draft": True})
+        engine.tick()
+        self.assertNotIn("topic", engine.manage(owner, draft)["data"])
+
+    def test_ops_cli_worker(self):
+        import io
+        import time
+        from dataclasses import replace
+        from unittest.mock import patch
+        from ceca_center.ops import main
+        app = create_app(replace(self.settings, addons="study_review", worker_enabled=True))
+        path = self.path / "operator.key"
+        path.write_text("alice", encoding="utf8")
+
+        def cli(*args):
+            out = io.StringIO()
+            with patch("ceca_center.ops.create_app", return_value=app), patch("sys.stdout", out):
+                main(["--key-file", str(path), *args])
+            return json.loads(out.getvalue())
+
+        async def exercise():
+            async with app.router.lifespan_context(app):
+                with patch("sys.stdin", io.StringIO('{"title":"CLI","draft":true}')):
+                    key = cli("start", "study.propose")["id"]
+                end = time.monotonic() + 5
+                while time.monotonic() < end and cli("show", key)["state"] == "queued":
+                    await asyncio.sleep(.1)
+                self.assertEqual(cli("list")[0]["state"], "succeeded")
+                self.assertEqual(cli("metrics"), [])
+        asyncio.run(exercise())
+
+    def test_external_steps_and_reconciliation(self):
+        from dataclasses import replace
+        from ceca_center.addons.workflow import Flow, External
+        from pydantic import BaseModel
+        self.add_key("ops", "tenant-a", "ops", ["service_user", "workflow_reconcile"])
+        app = create_app(replace(self.settings, addons="workflow,chat"), provider=self.provider)
+        reg = app.state.addons
+        engine = reg.ai.workflows
+        owner = reg.env(reg.identity.authenticate("Bearer ops"), "default")
+        class Ask(BaseModel):
+            question: str
+        sent = []
+        async def send(env, args, operation):
+            sent.append(operation)
+            raise TimeoutError
+        engine.add(Flow("demo", "1", Ask, {
+            "start": External("chat.answer", ("question",), "reply", "send"),
+            "send": External(send, ("reply",), "receipt"),
+        }))
+        key = engine.start(owner, "demo", {"question": "日本語"}, "r1")
+        self.assertEqual(key, engine.start(owner, "demo", {"question": "日本語"}, "r1"))
+        with self.assertRaises(ServiceError):
+            engine.start(owner, "demo", {"question": "changed"}, "r1")
+        engine.tick()
+        self.assertIn("answer", engine.manage(owner, key)["data"]["reply"])
+        engine.tick()
+        row = engine.manage(owner, key)
+        self.assertEqual(row["state"], "uncertain")
+        self.assertFalse(engine.tick())
+        with self.assertRaises(ServiceError):
+            engine.manage(owner, key, "retry")
+        self.assertEqual(sent, [row["operation_id"]])
+        engine.manage(owner, key, "reconcile", row["transitions"], {"id": "confirmed"})
+        self.assertEqual(engine.manage(owner, key)["state"], "succeeded")
+
+    def test_workspace_credentials(self):
+        from cryptography.fernet import Fernet
+        from unittest.mock import patch
+        self.add_key("admin", "tenant-a", "ops", ["secret_admin", "config_admin"])
+        reg = self.app.state.addons
+        def env(name):
+            return reg.env(reg.identity.authenticate("Bearer " + name), "default")
+        key = self.path / "master"
+        key.write_bytes(Fernet.generate_key())
+        key.chmod(0o600)
+        with patch.dict("os.environ", {"CECA_MASTER_KEY_FILE": str(key)}):
+            with self.assertRaises(ServiceError):
+                reg.secrets.manage(env("alice"), "chat.api_key", "set", "blocked")
+            reg.secrets.manage(env("admin"), "chat.api_key", "set", "private-test-key")
+            reg.config.set_param(env("admin"), "chat.model", "workspace-model")
+            self.assertEqual(reg.ai.provider_models["chat.default"](env("alice")), "workspace-model")
+            self.assertEqual(reg.secrets.resolve(env("alice"), "chat.api_key"), "private-test-key")
+            self.assertIsNone(reg.secrets.resolve(env("bob"), "chat.api_key"))
+            with reg.store.connect() as db:
+                self.assertNotIn(b"private-test-key", bytes(db.execute("SELECT ciphertext FROM ai_secrets").fetchone()[0]))
+            key.write_bytes(Fernet.generate_key())
+            with self.assertRaises(ServiceError):
+                reg.secrets.resolve(env("alice"), "chat.api_key")
+
+    def test_terminal(self):
+        from dataclasses import replace
+        try:
+            import textual
+        except ImportError:
+            self.skipTest("install tui extra")
+        from ceca_center.tui import Console
+        from textual.widgets import Input, Static
+        app = create_app(replace(self.settings, addons="study,chat"), provider=self.provider)
+        reg = app.state.addons
+        env = reg.env(reg.identity.authenticate("Bearer alice"), "default")
+        ui = Console(env)
+        self.assertIn("study.topics", ui.keys)
+        self.assertNotIn("workflow.list", ui.keys)
+        async def exercise():
+            async with ui.run_test(size=(90, 25)) as pilot:
+                await pilot.press("down", "enter")
+                self.assertTrue(ui.query_one(Input).display)
+                await pilot.press("h", "i", "enter")
+                await ui.workers.wait_for_complete()
+                self.assertIn("Kết quả", str(ui.query_one("#answer", Static).render()))
+                await pilot.press("escape", "f5")
+        asyncio.run(exercise())
+        self.registry[0]["role_ids"] = ["dataset_admin"]
+        self.settings.registry.write_text(json.dumps(self.registry))
+        with self.assertRaises(ServiceError):
+            ui.menus.open("study.topics")
+
+    def test_workflow_retry(self):
+        from dataclasses import replace
+        from ceca_center.addons.workflow import Flow
+        from pydantic import BaseModel
+        app = create_app(replace(self.settings, addons="workflow"))
+        reg = app.state.addons
+        engine = reg.ai.workflows
+        owner = reg.env(reg.identity.authenticate("Bearer alice"), "default")
+        class Empty(BaseModel):
+            pass
+        calls = []
+        def run(env, data):
+            calls.append(True)
+            if len(calls) < 3:
+                data["partial"] = True
+                raise TimeoutError
+        engine.add(Flow("retry", "1", Empty, {"start": run}, attempts=2))
+        key = engine.start(owner, "retry", {})
+        engine.tick()
+        self.assertFalse(engine.tick())
+        with reg.store.connect() as db:
+            db.execute("UPDATE ai_runs SET due=0 WHERE id=%s", (key,))
+        engine.tick()
+        self.assertEqual(engine.manage(owner, key)["error"], "timeout")
+        engine.manage(owner, key, "retry")
+        engine.tick()
+        self.assertEqual(engine.manage(owner, key)["data"], {})
+        self.assertEqual(engine.manage(owner, key)["state"], "succeeded")
+
+    def test_tutor_memory_and_tool_confirmation(self):
+        from dataclasses import replace
+        app = create_app(replace(self.settings, addons="tutor"), provider=self.provider)
+        with TestClient(app, base_url="https://testserver") as client:
+            def post(path, body, key="alice"):
+                return client.post("/api/v1/tutor/default/" + path, headers=self.h(key), json=body)
+
+            path = "/api/v1/study/default/topics"
+            topic = client.post(path, headers=self.h(), json={"title": "日本語"}).json()["id"]
+            body = {"topic_id": topic, "question": "Giải thích"}
+            self.assertEqual(post("ask", body, "bob").status_code, 404)
+            first = post("ask", body)
+            self.assertEqual(first.status_code, 200, first.text)
+            self.assertIn("trợ giảng", self.provider.calls[-1][0]["content"])
+            cid = first.json()["conversation_id"]
+            second = post("ask", dict(body, conversation_id=cid, question="Ví dụ?"))
+            self.assertEqual(second.status_code, 200, second.text)
+            self.assertIn("Giải thích", self.provider.calls[-1][1]["content"])
+            self.assertEqual(client.post("/api/v1/chat", headers=self.h(),
+                json={"conversation_id": cid, "question": "generic"}).status_code, 409)
+            args = {"topic_id": topic, "title": "Ngữ pháp"}
+            preview = post("rename", {"arguments": args})
+            self.assertEqual(preview.status_code, 200, preview.text)
+            self.assertEqual(client.get(path, headers=self.h()).json()[0]["title"], "日本語")
+            confirm = {"arguments": args, "confirmation": preview.json()["confirmation"]}
+            self.assertEqual(post("rename", confirm, "bob").status_code, 409)
+            self.assertEqual(post("rename", dict(confirm, arguments=dict(args, title="other"))).status_code, 409)
+            self.assertEqual(post("rename", confirm).status_code, 200)
+            self.assertEqual(post("rename", confirm).status_code, 409)
+            self.assertEqual(client.get(path, headers=self.h()).json()[0]["title"], "Ngữ pháp")
+            token = post("rename", {"arguments": args}).json()["confirmation"]
+            with app.state.store.connect() as db:
+                db.execute("UPDATE ai_tool_confirmations SET expires=0")
+            self.assertEqual(post("rename", dict(confirm, confirmation=token)).status_code, 409)
+            token = post("rename", {"arguments": args}).json()["confirmation"]
+            self.registry[0]["role_ids"] = ["document_admin"]
+            self.settings.registry.write_text(json.dumps(self.registry), encoding="utf-8")
+            self.assertEqual(post("rename", dict(confirm, confirmation=token)).status_code, 403)
+
+    def test_workspace_provider_http(self):
+        import httpx
+        from dataclasses import replace
+        from cryptography.fernet import Fernet
+        from unittest.mock import patch
+        self.add_key("admin", "tenant-a", "ops", ["config_admin","secret_admin"])
+        master = self.path / "vault.key"
+        master.write_bytes(Fernet.generate_key())
+        master.chmod(0o600)
+        requests = []
+        real = httpx.AsyncClient
+        def handle(request):
+            requests.append((json.loads(request.content)["model"], request.headers["authorization"]))
+            return httpx.Response(200, headers={"content-type":"text/event-stream"},
+                content=b'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n')
+        with patch.dict("os.environ", {"AI_CHAT_PROVIDER":"openai", "AI_OPENAI_MODEL":"default",
+                "AI_OPENAI_API_KEY":"fallback","CECA_MASTER_KEY_FILE":str(master)}), patch(
+                "ceca_center.addons.ai_base.provider.httpx.AsyncClient",
+                side_effect=lambda **kw: real(transport=httpx.MockTransport(handle), **kw)):
+            app = create_app(replace(self.settings, addons="chat,provider_openai"))
+            reg = app.state.addons
+            admin = reg.env(reg.identity.authenticate("Bearer admin"), "default")
+            reg.config.set_param(admin, "provider_openai.model", "private")
+            reg.secrets.manage(admin, "provider_openai.api_key", "set", "workspace-key")
+            with TestClient(app, base_url="https://testserver") as client:
+                for user in ("alice", "bob"):
+                    response = client.post("/api/v1/chat", headers=self.h(user),
+                                           json={"question":"hi","stream":False})
+                    self.assertEqual(response.status_code, 200)
+            self.assertEqual(requests, [("private","Bearer workspace-key"),("default","Bearer fallback")])
+
+    def test_named_providers(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        import httpx
+        real = httpx.AsyncClient
+        for name, host in (("openai", "api.openai.com"), ("anthropic", "api.anthropic.com"),
+                           ("gemini", "generativelanguage.googleapis.com"), ("ollama", "127.0.0.1")):
+            def handle(request):
+                self.assertEqual(request.url.host, host)
+                self.assertEqual(request.headers["authorization"], "Bearer fake-" + name)
+                self.assertEqual(json.loads(request.content)["model"], "test-" + name)
+                return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                    content=b'data: {"choices":[{"delta":{"content":"hello"}}],"usage":{"prompt_tokens":5,"completion_tokens":2}}\n\ndata: [DONE]\n\n')
+            prefix = "AI_" + name.upper() + "_"
+            with self.subTest(provider=name), patch.dict("os.environ", {
+                "AI_CHAT_PROVIDER": name, prefix + "MODEL": "test-" + name,
+                prefix + "API_KEY": "fake-" + name,
+                prefix + "INPUT_USD_PER_M": "2", prefix + "OUTPUT_USD_PER_M": "5",
+            }), patch("ceca_center.addons.ai_base.provider.httpx.AsyncClient",
+                      side_effect=lambda **kw: real(transport=httpx.MockTransport(handle), **kw)):
+                app = create_app(replace(self.settings, addons="chat,provider_" + name))
+                with TestClient(app, base_url="https://testserver") as client:
+                    reply = client.post("/api/v1/chat", headers=self.h(), json={"question":"hi","stream":False})
+                    self.assertEqual(reply.status_code, 200, reply.text)
+                    self.assertEqual(reply.json()["answer"], "hello")
+                    reg = app.state.addons
+                    env = reg.env(reg.identity.authenticate("Bearer alice"), "default")
+                    rows = reg.ai.metrics.report(env)
+                    item = next(r for r in rows if r["provider"] == name)
+                    self.assertEqual(float(item["estimated_usd"]), 0.00002)
+                    self.assertEqual(item["input_tokens"], 5)
+
+    def test_cli_and_inherit_restart(self):
+        from dataclasses import replace
+        from ceca_center.modules import change
+
+        settings = replace(self.settings, addons="")
+        installed = change(settings, "install", ["study_grade"])
+        self.assertIn("ai_base", installed)
+        self.assertEqual(change(settings, "upgrade", []), installed)
+        with self.assertRaisesRegex(ValueError, "requires"):
+            change(settings, "uninstall", ["study"])
+
+        def topics():
+            app = create_app(settings, provider=self.provider)
+            ctx = app.state.registry.authenticate("Bearer reader")
+            return app.state.addons.env(ctx, "default")["study.topic"]
+
+        model = topics()
+        key = model.create({"title": "日本語", "grade": 7})
+        self.assertEqual(model.methods.prompt_title(key), "日本語 (lớp 7)")
+        change(settings, "install", ["study"])
+        change(settings, "uninstall", ["study_grade"])
+        self.assertNotIn("grade", topics().read(key))
+        self.assertEqual(topics().methods.prompt_title(key), "日本語")
+        change(settings, "install", ["study_grade"])
+        self.assertEqual(topics().read(key)["grade"], 7)
+        self.assertEqual(change(settings, "use-env", []), [])
+        minimal = create_app(settings)
+        self.assertFalse(hasattr(minimal.state.addons, "ai"))
+        self.assertFalse(hasattr(minimal.state, "chat_graph"))
+
+    def test_advanced_orm(self):
+        from dataclasses import replace
+        from ceca_center.core.orm import Domain
+        app = create_app(replace(self.settings, addons="study"), provider=self.provider)
+        def env(user):
+            return app.state.addons.env(app.state.registry.authenticate("Bearer " + user), "default")
+        reader, bob = env("reader"), env("bob")
+        topics, exercises = reader["study.topic"], reader["study.exercise"]
+        topic = topics.create({"title": "Tiếng Việt"})
+        foreign = bob["study.topic"].create({"title": "private"})
+        hidden = env("alice")["study.topic"].create({"title": "private"})
+        domain = Domain("title", "=", "private") | ~Domain("id", "in", [hidden, foreign])
+        self.assertEqual(topics.search(domain & Domain("title", "!=", "")), [{"id": topic, "title": "Tiếng Việt"}])
+        values = {"question": "日本語", "minutes": 3}
+        with self.assertRaisesRegex(ServiceError, "not_found"):
+            exercises.create(dict(values, topic_id=foreign))
+        key = exercises.create(dict(values, topic_id=topic))
+        self.assertEqual(exercises.related(key, "topic_id").mapped("title"), ["Tiếng Việt"])
+        records = topics.related(topic, "exercises")
+        with self.assertRaisesRegex(ServiceError, "record_in_use"):
+            topics.unlink(topic)
+        self.assertEqual(records.mapped("seconds"), [180])
+        self.assertTrue(reader._cache)
+        records.write({"minutes": 5})
+        self.assertFalse(reader._cache)
+        self.assertEqual(records.filtered(lambda r: r["minutes"] > 4).mapped("seconds"), [300])
+        self.assertEqual(exercises.search([("minutes", ">=", 5), ("question", "ilike", "%本%")])[0]["id"], key)
+        with self.assertRaisesRegex(ServiceError, "invalid_domain"):
+            exercises.search([("minutes", "unknown", 5)])
+        tags = reader["study.tag"]
+        tag = tags.create({"label": "A"})
+        topics.set_links(topic, "tags", [tag])
+        with self.assertRaisesRegex(ServiceError, "not_found"):
+            topics.set_links(topic, "tags", [bob["study.tag"].create({"label": "hidden"})])
+        self.assertEqual(topics.related(topic, "tags").mapped("label"), ["A"])
+        with self.assertRaisesRegex(ServiceError, "not_found"):
+            tags.browse([tag, "missing"]).write({"label": "rollback"})
+        self.assertEqual(tags.read(tag)["label"], "A")
+
+    def test_workspace_config(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from ceca_center.addons.ai_base import provider_settings
+        app = create_app(replace(self.settings, addons="study"), provider=self.provider)
+        registry = app.state.addons
+        def env(user):
+            return registry.env(app.state.registry.authenticate("Bearer " + user), "default")
+        key = "study.include_rag"
+        with self.assertRaisesRegex(ServiceError, "forbidden"):
+            registry.config.set_param(env("reader"), key, True)
+        registry.config.set_param(env("alice"), key, True)
+        self.assertTrue(registry.config.get_param(env("reader"), key))
+        self.assertFalse(registry.config.get_param(env("bob"), key))
+        with patch.dict("os.environ", {"AI_PARAM_STUDY__INCLUDE_RAG": "false",
+                                        "AI_CHAT_PROVIDER_URL": "https://example.org/v1"}):
+            self.assertFalse(registry.config.get_param(env("alice"), key))
+            with self.assertRaisesRegex(ServiceError, "parameter_locked"):
+                registry.config.set_param(env("alice"), key, True)
+            settings = provider_settings(replace(self.settings, provider_api_key="fake"), "chat")
+            self.assertFalse(settings.provider_api_key)
+        registry.config.set_param(env("alice"), key, None)
+        self.assertFalse(registry.config.get_param(env("alice"), key))
+
+    def test_dataset_orm_export(self):
+        import io
+        import time
+        from openpyxl import load_workbook
+        self.seed_document()
+        with self.app.state.store.connect() as db:
+            db.execute("""INSERT INTO training_samples
+                (sample_id,request_pk,tenant_id,company_id,subject_id,source_revision,content,created_at,expires_at)
+                SELECT 'test',request_pk,tenant_id,'default',subject_id,'1',%s,%s,%s FROM requests LIMIT 1""",
+                (json.dumps({"question": "Ôn tập 日本語"}), time.time(), time.time()+600))
+        response = self.client.get("/api/v1/datasets/export.xlsx?company_id=default&purpose=router",
+                                   headers=self.h())
+        self.assertEqual(response.status_code, 200)
+        book = load_workbook(io.BytesIO(response.content))
+        self.assertIn("Ôn tập 日本語", [cell.value for cell in book["Router"][2]])
+
+    def test_study_workflow_and_isolation(self):
+        from dataclasses import replace
+
+        app = create_app(replace(self.settings, addons="study,education_hints"), provider=self.provider)
+        path = "/api/v1/study/default/topics"
+        with TestClient(app, base_url="https://testserver") as client:
+            self.assertEqual(client.get(path).status_code, 401)
+            self.assertEqual(client.get(path.replace("default", "other"), headers=self.h()).status_code, 403)
+            created = client.post(path, json={"title": "日本語"}, headers=self.h("reader"))
+            self.assertEqual(created.status_code, 201, created.text)
+            action = path + "/" + created.json()["id"] + "/practice"
+            self.assertEqual(client.get(path, headers=self.h("bob")).json(), [])
+            self.assertEqual(client.post(action, headers=self.h("bob")).status_code, 404)
+            self.assertFalse(self.provider.calls)
+            result = client.post(action, headers=self.h("reader"))
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertIn("đã kiểm tra", result.json()["answer"])
+            self.assertIn("日本語. Thêm một gợi ý", self.provider.calls[-1][-1]["content"])
+
+    def test_record_rules_fields_and_revocation(self):
+        from dataclasses import replace
+        app = create_app(replace(self.settings, addons="study"), provider=self.provider)
+        registry = app.state.addons
+
+        def topics(user):
+            ctx = app.state.registry.authenticate("Bearer " + user)
+            return registry.env(ctx, "default")["study.topic"]
+
+        admin, reader, other = map(topics, ("alice", "reader", "bob"))
+        private = admin.create({"title": "A", "teacher_note": "private"})
+        self.assertEqual(reader.search(), [])
+        for operation in [lambda: reader.read(private), lambda: reader.unlink(private),
+                          lambda: reader.write(private, {"title": "B"}), lambda: other.read(private)]:
+            with self.assertRaisesRegex(ServiceError, "not_found"):
+                operation()
+        for key in ("teacher_note", "owner_id", "workspace_id", "tenant_id", "id"):
+            with self.assertRaisesRegex(ServiceError, "field_forbidden"):
+                reader.create({"title": "B", key: "fake"})
+        with self.assertRaisesRegex(ServiceError, "field_forbidden"):
+            reader.search({"teacher_note": "private"})
+        own = reader.create({"title": "B"})
+        self.assertEqual(admin.read(own)["title"], "B")
+        with self.assertRaisesRegex(ServiceError, "not_found"):
+            admin.write(own, {"title": "changed"})
+        reader.write(own, {"title": "C"})
+        self.assertEqual(reader.search({"title": "C"}), [{"id": own, "title": "C"}])
+        reader.unlink(own)
+        self.registry[-1]["enabled"] = False
+        self.settings.registry.write_text(json.dumps(self.registry), encoding="utf-8")
+        with self.assertRaises(ServiceError):
+            reader.search()
+
+    def test_domain_extension(self):
+        from dataclasses import replace
+
+        app = create_app(replace(self.settings, addons="education_hints"))
+        with TestClient(app, base_url="https://testserver") as client:
+            result = client.get("/api/v1/education/revision?workspace_id=default&topic=日本語",
+                                headers=self.h())
+            self.assertEqual(result.json()["question"],
+                             "Tạo ba câu hỏi ôn tập về 日本語. Thêm một gợi ý cho mỗi câu hỏi.")
+            self.assertEqual(app.state.addons.services["prompts.render"]("other"), "other")
+            self.assertNotIn("education.revision", self.app.state.addons.services)
+
+    def test_addon_isolation(self):
+        from dataclasses import replace
+
+        url = "/api/v1/education/revision?workspace_id=default&topic=日本語"
+        self.assertEqual(self.client.get(url, headers=self.h()).status_code, 404)
+        app = create_app(replace(self.settings, addons="education"), provider=self.provider)
+        with TestClient(app, base_url="https://testserver") as client:
+            self.assertEqual(list(app.state.addons.plan), ["prompts", "education"])
+            self.assertEqual(client.get(url).status_code, 401)
+            self.assertEqual(client.get(url.replace("default", "other"), headers=self.h()).status_code, 403)
+            self.assertEqual(client.get(url, headers=self.h()).json(),
+                             {"question": "Tạo ba câu hỏi ôn tập về 日本語."})
+            self.assertEqual(client.get("/api/v1/datasets/export.xlsx", headers=self.h()).status_code, 404)
 
     def test_generic_boot_has_no_odoo_invoke_or_classifier_requirement(self):
         self.assertEqual(self.client.get("/health/live").json()["profile"], "generic")
@@ -268,6 +793,14 @@ class RuntimeTests(unittest.TestCase):
         response = self.post_chat(stream=True)
         self.assertIn("event: failed", response.text)
         self.assertNotIn("event: completed", response.text)
+        registry = self.app.state.addons
+        def report(name):
+            env = registry.env(registry.identity.authenticate("Bearer " + name), "default")
+            return registry.ai.metrics.report(env)
+        self.assertEqual(report("alice")[0]["errors"], 1)
+        self.assertEqual(report("alice")[0]["unknown_usage"], 1)
+        self.assertEqual(report("reader"), [])
+        self.assertEqual(report("bob"), [])
         with self.app.state.store.connect() as db:
             self.assertEqual(
                 db.execute("SELECT state FROM chat_turns").fetchone()[0], "failed"
@@ -294,7 +827,7 @@ class RuntimeTests(unittest.TestCase):
     def test_shared_rate_limit_and_no_raw_identity_in_buckets(self):
         identity = self.app.state.registry
         identity.rate("example:alice", 1)
-        from ai_center.runtime.identity import Identity
+        from ceca_center.runtime.identity import Identity
 
         other = Identity(self.app.state.store)
         with self.assertRaises(ServiceError) as result:
@@ -343,7 +876,7 @@ class RuntimeTests(unittest.TestCase):
 
         def revoke():
             with self.app.state.store.connect() as db:
-                db.execute("DELETE FROM access_grants WHERE document_id=?", (doc,))
+                db.execute("DELETE FROM access_grants WHERE document_id=%s", (doc,))
 
         self.provider.on_delta = revoke
         response = self.post_chat(conversation_id=identity, rag=True, stream=True)

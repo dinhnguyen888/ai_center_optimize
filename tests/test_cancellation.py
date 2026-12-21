@@ -4,14 +4,16 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
-from ai_center.main import create_app
-from ai_center.settings import Settings
+from ceca_center.main import create_app
+from pg_fixture import isolated_database
+from ceca_center.settings import Settings
 
 
 class CancellationTests(unittest.IsolatedAsyncioTestCase):
     async def test_closing_a_live_graph_releases_its_durable_lease(self):
         with tempfile.TemporaryDirectory() as path:
             settings = Settings(
+                database_url=isolated_database(self),
                 data_dir=Path(path),
                 registry=Path(path) / "missing.json",
                 worker_enabled=False,

@@ -2,7 +2,7 @@
 
 Role-aware OdooBot assistant with local Qwen, Codex, MCP tools and Markdown RAG.
 
-[Execution entry point](ai_center/services/orchestration/execution.py)
+[Execution entry point](ceca_center/services/orchestration/execution.py)
 
 ## Project structure
 
@@ -10,11 +10,11 @@ Role-aware OdooBot assistant with local Qwen, Codex, MCP tools and Markdown RAG.
 odoo_addons/
   ai_chatbot/           OdooBot integration in Discuss
   ai_intergration/      Actor delegation, Odoo permissions and business tools
-ai_center/
+ceca_center/
   main.py               FastAPI application and worker setup
   settings.py           AI_* configuration
   middleware.py         Authentication and request limits
-  models/               Schemas, SQLite queue and migrations
+  models/               Schemas, PostgreSQL queue and migrations
   routes/               Requests, SSE, documents, datasets and health
   services/
     orchestration/      Routing, execution, queue worker and audit
@@ -23,19 +23,12 @@ ai_center/
     rag/                Markdown, embeddings and Qdrant
   prompts/              Shared and agent-specific system prompts
   config/               MCP JSON and service configuration examples
-  assets/diagrams/      English SVG diagrams
-  systemd/              Service units
 finetune/
   train_router.py       CPU classifier training
   qwen/                 Independent Unsloth SFT, Colab notebook and evaluation
   nightly.py            Checkpointed sample extraction
   export.py             Extraction CLI
   nightly-export.sh     Runtime wrapper for scheduled extraction
-script/
-  install-ai-center.sh  AI dependencies, venv, Ollama, Qdrant and Codex CLI
-  install-odoo.sh       Docker, Odoo 18 and addon activation
-  deploy.sh             Both installers on one VPS
-  lib/                  Shared provisioning
 ```
 
 ## Request routing
@@ -63,35 +56,10 @@ It does not stream live model tokens. Internal A2A JSON-RPC 0.3 supports Agent
 Card, `message/send` and `tasks/get`; task state is process-local, with no A2A
 streaming or push notifications.
 
-## Architecture diagrams
-
-Read top to bottom.
-Previous diagrams remain locally in the ignored
-`.docs/archive/2026-12-13/` directory.
-
-### 1. Request intake and classification
-
-![Request intake and classification](ai_center/assets/diagrams/01-request-routing.svg)
-
-### 2. Agent selection and execution
-
-![Agent selection and execution](ai_center/assets/diagrams/02-agent-execution.svg)
-
-### 3. Shared tools and audit
-
-![Shared tools and audit](ai_center/assets/diagrams/03-shared-tools.svg)
-
-### 4. Codex A2A
-
-![Codex A2A](ai_center/assets/diagrams/04-codex-a2a.svg)
-
-### 5. Markdown ingestion and RAG
-
-![Markdown ingestion and RAG](ai_center/assets/diagrams/05-markdown-rag.svg)
 
 ## MCP and RAG
 
-Copy the [MCP example](ai_center/config/mcp_servers.example.json) to
+Copy the [MCP example](ceca_center/config/mcp_servers.example.json) to
 `AI_MCP_SERVERS`. Configure the Odoo bridge endpoint, key file and tool allowlist.
 Codex uses the fixed `ai_service` MCP stdio server. The Odoo HTTP bridge uses this
 repository's JSON-RPC contract, not a generic remote MCP client.
@@ -101,13 +69,13 @@ pricelists and price history. Debt management, order confirmation and accounting
 writes are outside the current tool scope.
 
 Upload UTF-8 `.md` files for RAG. Chunking preserves fenced code/XML; each fenced
-block is limited to 8 KB. SQLite stores content and grants; Qdrant stores vectors.
+block is limited to 8 KB. PostgreSQL stores content and grants; Qdrant stores vectors.
 Retrieval rechecks permissions after grant revocation. PDF, image and OCR uploads
 are unsupported.
 
 ## Configuration
 
-Use the [environment example](ai_center/.env.example). Required setup:
+Use the [environment example](ceca_center/.env.example). Required setup:
 
 1. Client registry and actor delegation keys shared with Odoo.
 2. A trained and evaluated `router.json`.
@@ -123,27 +91,9 @@ outside the repository and use loopback with encrypted private access.
 
 ## Installation
 
-Target: Ubuntu 22.04/24.04 x86_64 with systemd. Keep Odoo separate on a 4 GB AI VPS;
-combined deployment has not been load-tested for this version.
-
-```bash
-sudo bash script/install-ai-center.sh
-sudo bash script/install-odoo.sh
-```
-
-Use `sudo bash script/deploy.sh` to run both installers. To supply verified
-artifacts:
-
-```bash
-sudo env AI_ROUTER_ARTIFACT=/path/router.json \
-  AI_PROMPT_BUDGET_ARTIFACT=/path/prompt-budget.json \
-  bash script/install-ai-center.sh
-```
-
-Installers retain external state, back up existing source and require manual
-Codex login. Runtime installation alone does not make chat ready. On upgrades,
-merge new variables into `/etc/ai-center/production.env`, check MCP settings and
-restart the affected services; existing configuration is not overwritten.
+Use a dedicated PostgreSQL database via AI_DATABASE_URL. Set AI_PROFILE=odoo
+and install ceca_center/requirements-odoo.txt separately. This legacy profile
+does not load CECA Center addons. The generic Compose stack targets AI_PROFILE=generic.
 
 ## Dataset review API
 
@@ -204,7 +154,7 @@ labels in train/dev. Related templates and conversations must share a group.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r ai_center/requirements.txt
+.venv/bin/pip install -r ceca_center/requirements.txt
 .venv/bin/python -m finetune.train_router \
   --data /path/router-labeled.csv \
   --output /path/router-v1.json
@@ -245,7 +195,7 @@ produces pending candidates with checkpoints; it does not approve data or train.
 ## Source checks
 
 ```bash
-python3 -m compileall -q ai_center finetune script odoo_addons
+python3 -m compileall -q ceca_center finetune odoo_addons
 python -m finetune.train_router --help
 python -m finetune.qwen.train --help
 ```

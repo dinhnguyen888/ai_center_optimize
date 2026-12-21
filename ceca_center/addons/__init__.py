@@ -1,0 +1,1 @@
+"""Standard CECA Center addons."""

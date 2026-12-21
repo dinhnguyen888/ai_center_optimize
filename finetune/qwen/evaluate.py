@@ -7,11 +7,11 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from ai_center.models.schemas import Decision, ServiceError
-from ai_center.models.tool_schemas import DEFINITIONS
-from ai_center.services.adapters.inference import Inference
-from ai_center.services.adapters.mcp_client import WRITE_TOOLS
-from ai_center.settings import Settings
+from ceca_center.models.schemas import Decision, ServiceError
+from ceca_center.models.tool_schemas import DEFINITIONS
+from ceca_center.services.adapters.inference import Inference
+from ceca_center.services.adapters.mcp_client import WRITE_TOOLS
+from ceca_center.settings import Settings
 from finetune.qwen.dataset import render_case
 
 

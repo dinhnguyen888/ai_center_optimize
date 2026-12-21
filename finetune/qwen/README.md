@@ -50,7 +50,7 @@ trọng số khi đóng gói starter. Cần tự duyệt nhãn trước khi dùn
 2. Chọn Runtime → Change runtime type → T4 GPU.
 3. Ô đầu upload ZIP starter đã tạo ở trên, không upload dataset riêng tư/eval thật.
 4. Chạy ô cài requirements. Nếu runtime yêu cầu restart, restart rồi tiếp tục
-   từ ô `%cd /content/ai-center-qwen` và import Unsloth.
+   từ ô `%cd /content/ceca-center-qwen` và import Unsloth.
 5. Đọc mẫu dataset và thống kê trước khi chạy ô train một epoch.
 6. Ô cuối tải ZIP kết quả. Có thể tự mount Drive rồi copy ZIP sang Drive.
 

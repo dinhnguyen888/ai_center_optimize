@@ -4,9 +4,9 @@ from unittest.mock import patch
 
 import httpx
 
-from ai_center.models.schemas import ServiceError
-from ai_center.runtime.provider import Provider
-from ai_center.settings import Settings
+from ceca_center.models.schemas import ServiceError
+from ceca_center.addons.ai_base.provider import Provider
+from ceca_center.settings import Settings
 
 
 class Bytes(httpx.AsyncByteStream):
@@ -36,7 +36,7 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
             )
 
         with patch(
-            "ai_center.runtime.provider.httpx.AsyncClient",
+            "ceca_center.addons.ai_base.provider.httpx.AsyncClient",
             side_effect=lambda **kwargs: real(
                 transport=httpx.MockTransport(handle), **kwargs
             ),
@@ -76,7 +76,7 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
             provider_url="http://127.0.0.1:8001/v1", provider_model="test"
         )
         with patch(
-            "ai_center.runtime.provider.httpx.AsyncClient",
+            "ceca_center.addons.ai_base.provider.httpx.AsyncClient",
             side_effect=lambda **kw: real(transport=transport, **kw),
         ):
             stream = Provider(settings).tokens([{"role": "user", "content": "Hello"}])

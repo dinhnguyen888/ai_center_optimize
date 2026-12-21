@@ -6,12 +6,12 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
-from ai_center.models.schemas import Decision
-from ai_center.models.tool_schemas import DEFINITIONS
-from ai_center.services.adapters.inference import decision_input, question_with_context
-from ai_center.services.adapters.prompts import system_prompt
-from ai_center.services.tools.tools import definitions_for_roles
-from ai_center.settings import Settings
+from ceca_center.models.schemas import Decision
+from ceca_center.models.tool_schemas import DEFINITIONS
+from ceca_center.services.adapters.inference import decision_input, question_with_context
+from ceca_center.services.adapters.prompts import system_prompt
+from ceca_center.services.tools.tools import definitions_for_roles
+from ceca_center.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[2]
 ROLES = ["service_user", "odoo_read", "odoo_write", "odoo_delete"]
@@ -615,11 +615,11 @@ def validate(rows, origin="synthetic"):
 
 def serving_contract_digest():
     paths = [
-        "ai_center/prompts/common.txt",
-        "ai_center/prompts/qwen.txt",
-        "ai_center/services/adapters/inference.py",
-        "ai_center/models/tool_schemas.py",
-        "ai_center/services/tools/tools.py",
+        "ceca_center/prompts/common.txt",
+        "ceca_center/prompts/qwen.txt",
+        "ceca_center/services/adapters/inference.py",
+        "ceca_center/models/tool_schemas.py",
+        "ceca_center/services/tools/tools.py",
     ]
     digest = hashlib.sha256()
     for path in paths:
@@ -694,7 +694,7 @@ def build(output, bundle=None):
         bundle = Path(bundle)
         bundle.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(bundle, "x", compression=zipfile.ZIP_DEFLATED) as archive:
-            for source in (ROOT / "ai_center").rglob("*.py"):
+            for source in (ROOT / "ceca_center").rglob("*.py"):
                 if not {"tests", "docs", "__pycache__"} & set(source.parts):
                     archive.write(source, source.relative_to(ROOT))
             for source in (ROOT / "finetune/qwen").glob("*"):
@@ -716,7 +716,7 @@ def build(output, bundle=None):
             archive.write(ROOT / "finetune/__init__.py", "finetune/__init__.py")
             for name in ["common.txt", "qwen.txt"]:
                 archive.write(
-                    ROOT / "ai_center/prompts" / name, "ai_center/prompts/" + name
+                    ROOT / "ceca_center/prompts" / name, "ceca_center/prompts/" + name
                 )
             for source in output.iterdir():
                 archive.write(source, "data/" + source.name)
