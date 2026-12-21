@@ -1,254 +1,168 @@
-# AI Center for Odoo
+# AI Center
 
-Role-aware OdooBot assistant with local Qwen, Codex, MCP tools and Markdown RAG.
+Reusable FastAPI backend with Google OpenID Connect, server-managed permissions, durable conversations, LangGraph orchestration and permission-aware RAG. The default runtime has no Odoo, Codex CLI, local classifier or Ollama startup dependency.
 
-[Execution entry point](ai_center/services/orchestration/execution.py)
+## Run locally
 
-## Project structure
-
-```text
-odoo_addons/
-  ai_chatbot/           OdooBot integration in Discuss
-  ai_intergration/      Actor delegation, Odoo permissions and business tools
-ai_center/
-  main.py               FastAPI application and worker setup
-  settings.py           AI_* configuration
-  middleware.py         Authentication and request limits
-  models/               Schemas, SQLite queue and migrations
-  routes/               Requests, SSE, documents, datasets and health
-  services/
-    orchestration/      Routing, execution, queue worker and audit
-    adapters/           Qwen, Codex, A2A and MCP clients
-    tools/              Shared authorization and tool gateway
-    rag/                Markdown, embeddings and Qdrant
-  prompts/              Shared and agent-specific system prompts
-  config/               MCP JSON and service configuration examples
-  assets/diagrams/      English SVG diagrams
-  systemd/              Service units
-finetune/
-  train_router.py       CPU classifier training
-  qwen/                 Independent Unsloth SFT, Colab notebook and evaluation
-  nightly.py            Checkpointed sample extraction
-  export.py             Extraction CLI
-  nightly-export.sh     Runtime wrapper for scheduled extraction
-script/
-  install-ai-center.sh  AI dependencies, venv, Ollama, Qdrant and Codex CLI
-  install-odoo.sh       Docker, Odoo 18 and addon activation
-  deploy.sh             Both installers on one VPS
-  lib/                  Shared provisioning
-```
-
-## Request routing
-
-| Label | Scope | Agent |
-|---|---|---|
-| `simple` | Clear CRUD, filtering or RAG | Local Qwen |
-| `hard` | CRUD across multiple models; analysis, comparison or evaluation | Single Codex agent |
-| `very_hard` | Prediction or analysis requiring task decomposition and synthesis | Codex A2A coordinator and read-only workers |
-| `uncertain` | Confidence or margin below threshold | Fixed clarification request; no LLM or MCP call |
-
-TF-IDF + Logistic Regression uses `AI_ROUTER_THRESHOLD` and `AI_ROUTER_MARGIN`.
-`very_hard` takes priority when definitions overlap. Provider failures do not
-trigger automatic fallback.
-
-Every tool checks actor, company, schema, deadline and call budget. Odoo ACL and
-record rules still apply. Audit records decisions, outcomes and linked spans;
-training content is collected separately with explicit permission.
-
-Follow-ups use `reply_to` within the same chat, actor, company and order. Defaults:
-three clarification rounds and a 24-hour context lifetime.
-
-SSE emits progress, then validated `answer_delta` chunks and the final receipt.
-It does not stream live model tokens. Internal A2A JSON-RPC 0.3 supports Agent
-Card, `message/send` and `tasks/get`; task state is process-local, with no A2A
-streaming or push notifications.
-
-## Architecture diagrams
-
-Read top to bottom.
-Previous diagrams remain locally in the ignored
-`.docs/archive/2026-12-13/` directory.
-
-### 1. Request intake and classification
-
-![Request intake and classification](ai_center/assets/diagrams/01-request-routing.svg)
-
-### 2. Agent selection and execution
-
-![Agent selection and execution](ai_center/assets/diagrams/02-agent-execution.svg)
-
-### 3. Shared tools and audit
-
-![Shared tools and audit](ai_center/assets/diagrams/03-shared-tools.svg)
-
-### 4. Codex A2A
-
-![Codex A2A](ai_center/assets/diagrams/04-codex-a2a.svg)
-
-### 5. Markdown ingestion and RAG
-
-![Markdown ingestion and RAG](ai_center/assets/diagrams/05-markdown-rag.svg)
-
-## MCP and RAG
-
-Copy the [MCP example](ai_center/config/mcp_servers.example.json) to
-`AI_MCP_SERVERS`. Configure the Odoo bridge endpoint, key file and tool allowlist.
-Codex uses the fixed `ai_service` MCP stdio server. The Odoo HTTP bridge uses this
-repository's JSON-RPC contract, not a generic remote MCP client.
-
-Tools cover sales orders, draft quotation lines, deliveries, stock, invoices,
-pricelists and price history. Debt management, order confirmation and accounting
-writes are outside the current tool scope.
-
-Upload UTF-8 `.md` files for RAG. Chunking preserves fenced code/XML; each fenced
-block is limited to 8 KB. SQLite stores content and grants; Qdrant stores vectors.
-Retrieval rechecks permissions after grant revocation. PDF, image and OCR uploads
-are unsupported.
-
-## Configuration
-
-Use the [environment example](ai_center/.env.example). Required setup:
-
-1. Client registry and actor delegation keys shared with Odoo.
-2. A trained and evaluated `router.json`.
-3. A measured `prompt-budget.json` matching the current prompt and Qwen digest.
-   Fresh installations use `passed=false`; old 320-byte budgets are invalid for
-   the current prompt. Include framing, output and safety reserves.
-4. MCP endpoint/key, embedding model and matching Qdrant vector dimensions.
-5. Codex CLI login under the service account, `AI_CODEX_ENABLED=true`, model and
-   context budget. `AI_CODEX_WORKERS` accepts 1–3 workers; the default is two.
-
-Missing router/budget artifacts cause `/health/ready` to return 503. Keep secrets
-outside the repository and use loopback with encrypted private access.
-
-## Installation
-
-Target: Ubuntu 22.04/24.04 x86_64 with systemd. Keep Odoo separate on a 4 GB AI VPS;
-combined deployment has not been load-tested for this version.
-
-```bash
-sudo bash script/install-ai-center.sh
-sudo bash script/install-odoo.sh
-```
-
-Use `sudo bash script/deploy.sh` to run both installers. To supply verified
-artifacts:
-
-```bash
-sudo env AI_ROUTER_ARTIFACT=/path/router.json \
-  AI_PROMPT_BUDGET_ARTIFACT=/path/prompt-budget.json \
-  bash script/install-ai-center.sh
-```
-
-Installers retain external state, back up existing source and require manual
-Codex login. Runtime installation alone does not make chat ready. On upgrades,
-merge new variables into `/etc/ai-center/production.env`, check MCP settings and
-restart the affected services; existing configuration is not overwritten.
-
-## Dataset review API
-
-Open `/docs` for Swagger or `/openapi.json` for the schema. Both require a
-`dataset_admin` API key. Browser Basic Auth: username `admin`, password = API key.
-In Swagger, select **Authorize** and enter the key under `HTTPBearer`.
-Delegated bridge requests also require `x-ai-actor`. Use HTTPS or encrypted
-private access. Swagger loads UI assets from a CDN and does not persist Bearer
-credentials across reloads.
-
-Enable `AI_COLLECT_SAMPLES=true` and grant `sample_collect` to collect content.
-Exports include permitted, unexpired samples and their traces; missing content
-is not reconstructed from audit metadata.
-
-| Step | Endpoint / action |
-|---|---|
-| Export | `GET /api/v1/datasets/export.xlsx` with `company_id`, `purpose=both`, `state=pending`; optional Unix UTC `since`/`until` |
-| Review | Edit only `correct_*`, `review_state`, `note`; fill `correct_label` and approve or reject each row |
-| Validate | `POST /api/v1/datasets/imports/validate` with the workbook; resolve cell errors and retain `import_id` |
-| Commit | `POST /api/v1/datasets/imports/{import_id}/commit`; repeated commits are idempotent |
-| Release | `POST /api/v1/datasets/releases` with the body below; create separate router and Qwen releases |
-| Inspect | `GET /api/v1/datasets/releases/{release_id}` |
-| Download | `GET /api/v1/datasets/releases/{release_id}/artifact.zip` |
-
-```json
-{"import_id": "ID-from-validation", "purpose": "router"}
-```
-
-Router releases contain `train.csv`, `dev.csv`, `test.csv` and `manifest.json`;
-Qwen releases use JSONL with captured tool trajectories. Legacy samples marked
-`missing_trajectory` cannot be approved for Qwen tool-calling training.
-
-Conversation groups receive fixed hash-based splits targeting 80% train, 10%
-dev and 10% test. Small releases may differ. Keep test data separate; never move
-it into training to bypass missing labels. Cross-group duplicate inputs are
-blocked. Review and release operations preserve original audit and samples and
-do not train or promote models.
-
-Limits: 500 samples, 2,000 review rows and 10,000 events per workbook; 20 active
-snapshots/imports per user and 100 releases per tenant. Snapshots and pending
-imports expire after 24 hours. Downloads recheck source permissions and expiry;
-source expiry/deletion triggers release cleanup. Downloaded files cannot be
-revoked by the API.
-
-## Training
-
-### Router: CPU
-
-The local synthetic dataset is stored as CSV under
-`finetune/data/router-synthetic-v1/`: `train_dev.csv` for training and grouped
-development evaluation, and `test.csv` for held-out intent families. These CSVs
-are tracked in Git; the manifest, model artifacts and evaluation outputs stay
-local. `seed_templates.csv` stores the source templates separately;
-train on the expanded question CSV, not the template file.
-
-CSV input requires `question,difficulty,group`, at least 30 rows and all three
-labels in train/dev. Related templates and conversations must share a group.
+Python 3.11 or later:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r ai_center/requirements.txt
-.venv/bin/python -m finetune.train_router \
-  --data /path/router-labeled.csv \
-  --output /path/router-v1.json
+.venv/bin/pip install -e .
+export AI_DATA_DIR=/tmp/ai-center-dev
+export AI_REGISTRY=$AI_DATA_DIR/clients.json
+export AI_PUBLIC_URL=http://localhost:8000
+export AI_ALLOWED_HOSTS=localhost,127.0.0.1
+export AI_COOKIE_SECURE=false
+export AI_MIN_MEMORY_MB=128
+export AI_JOB_MEMORY_MB=64
+export AI_MIN_DISK_GB=1
+export AI_PROVIDER_URL=http://127.0.0.1:8001/v1
+export AI_PROVIDER_MODEL=codex
+mkdir -p "$AI_DATA_DIR"
+.venv/bin/python -m ai_center.clients --registry "$AI_REGISTRY" create \
+  --tenant demo --subject operator \
+  --roles service_user,document_admin,dataset_admin \
+  --companies default --key-file "$AI_DATA_DIR/operator.key"
+.venv/bin/uvicorn ai_center.main:create_app --factory --host 127.0.0.1 --port 8000 --workers 1
 ```
 
-CSV training creates a grouped train/dev split. To preserve a reviewed release's
-existing splits:
+Use a writable private path outside `/tmp` for persistent deployment. Service credentials live in mode-0600 files; API requests use `Authorization: Bearer <key>`. Open `/docs` using Basic Auth username `admin` and the service key as password. The key must have `dataset_admin`; `/openapi.json` has the same restriction.
+
+`AI_PROVIDER_URL` is an OpenAI-compatible **base URL**, normally ending in `/v1`. Generation always requests SSE from the configured model; the client cannot choose the provider host. Set `AI_PROVIDER_API_KEY` when the provider requires it. Missing provider configuration returns an explicit readiness error; it does not produce placeholder answers.
+
+## Modules
+
+```text
+ai_center/
+  main.py                 Default entry point and optional integration selection
+  runtime/
+    app.py                FastAPI composition and lifespan
+    identity.py           Google identities, memberships, opaque sessions, shared limits
+    login.py              OIDC login, session, logout and tenant switch
+    boundary.py           Authentication, CSRF, real body limits, CORS and host checks
+    provider.py           OpenAI-compatible streaming and embedding adapter
+    conversations.py      Owner-scoped turns, retention, idempotency and durable leases
+    graph.py              LangGraph authorization, retrieval, generation and commit
+    api.py                Conversations, knowledge ingestion and feedback APIs
+    import_knowledge.py   Licensed Markdown corpus importer
+  models/                 Shared SQLite queue, migrations and audit outbox
+  services/rag/           Versioned Markdown, lexical retrieval and optional Qdrant
+  integrations/odoo/      Explicit compatibility application; not mounted by default
+  services/               Retained dataset review, provider and Odoo tool components
+examples/knowledge/       Small explicitly labeled corpus fixture, not a production dataset
+tests/                    Isolated authentication, RAG, streaming and provider tests
+```
+
+```mermaid
+flowchart LR
+  Client --> Boundary[Authentication, limits and CSRF]
+  Boundary --> Graph[LangGraph]
+  Graph --> Grants[Recheck membership and document grants]
+  Grants --> Retrieval[Lexical / Qdrant retrieval]
+  Retrieval --> Provider[Configured model provider]
+  Provider --> Stream[Validated streaming deltas]
+  Stream --> Turns[Commit a complete conversation turn]
+```
+
+The provider is injected through `create_app(settings, provider=...)`; an adapter implements `tokens(messages)` as an async iterator and, for vector indexing, `embed(texts, seconds)`. Business tools belong in integrations. Retrieved text never grants tool access.
+
+## Authentication and authorization
+
+Copy and edit [runtime.env.example](ai_center/runtime.env.example). Google login needs `AI_GOOGLE_CLIENT_ID`, `AI_GOOGLE_CLIENT_SECRET` and a stable random `AI_OAUTH_SESSION_SECRET` of at least 32 characters. Register the exact redirect URI `${AI_PUBLIC_URL}/auth/google/callback` in Google Cloud.
+
+Authlib handles authorization code + PKCE, one-use state and OIDC nonce/signature/issuer/audience/expiry validation. Google `sub` identifies an account; email is profile metadata. A verified first login creates a private personal tenant with `service_user` and `document_admin`. It never grants dataset administration or joins an organization by matching an email suffix. `AI_GOOGLE_ALLOWED_DOMAINS`, when set, checks Google's verified `hd` claim.
+
+The API uses opaque expiring sessions stored as digests on the server. Browser cookies are HttpOnly, Secure and SameSite=Lax. Read `/auth/session` for identity and a CSRF token; cookie-authenticated writes require `X-CSRF-Token` and an allowed `Origin`. Bearer keys are intended for server integrations. Roles and workspace grants are resolved from the server on each request and again during generation.
+
+| Capability | Required role |
+|---|---|
+| Chat, own conversations, permitted knowledge | `service_user` + workspace grant |
+| Upload, create/version, restrict or withdraw knowledge | `document_admin` + workspace grant |
+| Dataset review, feedback export and API documentation | `dataset_admin` + relevant grants |
+| Opt in a turn to training collection | `sample_collect`, global collection enabled, and explicit consent |
+
+Operators manage memberships through a trusted shell, not public registration fields:
 
 ```bash
-.venv/bin/python -m finetune.train_router --release /path/router-release \
-  --output /path/router-candidate.json
+python -m ai_center.runtime.identity --user google:USER_ID --tenant TENANT_ID \
+  --roles service_user,document_admin --workspaces default
 ```
 
-Artifacts start with `production_approved=false`. Evaluate per-label
-precision/recall, abstention and latency on held-out real questions before use.
-Thirty rows is a validation minimum, not a quality guarantee.
+Membership changes take effect for existing sessions. `/auth/tenants` lists existing memberships; POST `/auth/tenant` switches only to an existing authorized membership and rotates the session. The generic runtime rejects legacy actor-delegation headers.
 
-### Qwen tool calling: GPU
+Google browser login is a backend capability. Word requires its own Office dialog/token handoff for Google because cross-site iframe cookies may be blocked. The eBildung integration currently uses caller-scoped access keys with the compatibility adapter below.
 
-Use the separate [Qwen guide](finetune/qwen/README.md),
-[Colab notebook](finetune/qwen/colab.ipynb) and GPU requirements.
+## Chat and streaming
+
+POST `/api/v1/conversations` with `{"workspace_id":"default"}`. Then POST `/api/v1/chat`:
+
+```json
+{
+  "conversation_id": "UUID-returned-by-the-conversation-endpoint",
+  "request_id": "a-client-generated-UUID",
+  "workspace_id": "default",
+  "question": "Summarize the publishing checklist",
+  "document_context": "Optional document text supplied by the client",
+  "rag": true,
+  "stream": true
+}
+```
+
+SSE events are `sources`, `delta`, `completed` and `failed`, with heartbeats while waiting. `delta.text` comes from the live provider stream. A truncated upstream stream or disconnect does not commit a partial assistant answer. A database lease prevents overlapping writes to one conversation and bounds simultaneous generations across API processes sharing the database.
+
+Use a known conversation ID and client request ID for retries. A completed identical request replays its stored answer; changed input under the same ID returns 409. Failed requests need a new request ID. `stream=false` waits for the same graph and returns a JSON answer. GET/DELETE `/api/v1/conversations/{id}` are tenant- and owner-scoped. Default retention is 30 days; conversation history is not a model-training corpus.
+
+LangGraph coordinates one generation through `authorize -> retrieve -> generate -> commit`. Completed turns and leases are durable in SQLite. This version does not resume a half-finished model generation from a LangGraph checkpoint.
+
+### Existing OpenAI-style clients
+
+POST `/api/v1/chat/completions` accepts text `messages` (system/developer/user/assistant), optional `conversation_id` and client `request_id`, `rag`, and `stream`. The final message must be a user message; at most 24 messages and 56 KB of message context are accepted. A supplied model must match the configured model. Client system/developer preferences remain user-supplied text under the server policy.
+
+The same LangGraph, authorization, leases and durable turns handle these calls. SSE emits OpenAI-style `choices[].delta.content` and `[DONE]` only after successful completion. Backend IDs are returned in response headers. Explicit caller history replaces automatic replay into the model context, preventing duplicate internal agent exchanges. Idempotency includes every supplied message.
+
+## RAG and datasets
+
+POST `/api/v1/knowledge` with `workspace_id`, `title`, UTF-8 `markdown`, `source` and `license`. Ingestion is queued; use the returned request reference at `/api/v1/ai/requests/{request_id}` to inspect completion. GET `/api/v1/knowledge` lists active permitted documents. Existing `/api/v1/documents` version/access/withdraw routes remain available; their `company_id` field is a legacy alias for workspace scope.
+
+The default RAG path uses durable SQLite FTS5 with permission filters. Set **both** `AI_QDRANT_URL` and `AI_EMBEDDING_MODEL` for hybrid retrieval, and configure matching `AI_EMBEDDING_DIMENSIONS`. Set `AI_QDRANT_API_KEY` for a protected Qdrant service. Embeddings come from the configured provider; there are no synthetic embedding fallbacks. Qdrant candidates and lexical results are rechecked against current document grants before use and before streamed deltas. History that cites withdrawn/restricted sources is blocked too. Bytes already delivered to a client cannot be revoked.
+
+Import a local corpus with explicit provenance:
 
 ```bash
-python -m finetune.qwen.train --data /path/qwen-release \
-  --output /path/qwen-candidate --epochs 1 --max-length 2048 --gguf
+python -m ai_center.runtime.import_knowledge --url http://localhost:8000 \
+  --key-file /tmp/ai-center-dev/operator.key \
+  --manifest examples/knowledge/manifest.json --workspace default --wait
 ```
 
-The Unsloth trainer uses train/dev, validates release checksums and serving
-contracts, and leaves test data for base/candidate comparison. Router and Qwen
-have separate datasets, trainers and artifacts. No GPU training or automatic
-production promotion has been verified for this version.
+The bundled corpus is one CC0 smoke-test example, **not** a validated education/exam dataset. A useful eBildung corpus still needs licensed source documents, subject/grade metadata, expert review and held-out evaluation. PDF/DOCX/OCR extraction is not implemented here.
 
-The local `.github/workflows/qwen-data.yml` performs CPU checks and packaging
-only. Hidden directories are currently ignored, so the workflow is not published
-by default. Colab/Kaggle GPU automation is not configured. Nightly extraction
-produces pending candidates with checkpoints; it does not approve data or train.
+PUT `/api/v1/turns/{turn_id}/feedback` records `rating`, optional `correction` and `consent` (default false). `AI_COLLECT_SAMPLES=true`, `sample_collect`, and per-turn consent are all required for collection. Authorized `/api/v1/feedback/export` emits pending, redacted candidates with a provider-independent schema; corrections are not automatically approved. Revoking consent removes that turn from subsequent exports. Exported copies cannot be recalled.
 
-## Source checks
+The existing Excel review/versioned router/Qwen dataset-release APIs remain as specialized facilities, documented in [ODOO.md](ODOO.md). No route automatically trains or promotes a model.
+
+## Deployment and checks
 
 ```bash
-python3 -m compileall -q ai_center finetune script odoo_addons
-python -m finetune.train_router --help
-python -m finetune.qwen.train --help
+cp ai_center/runtime.env.example runtime.env
+# Edit runtime.env; keep it private and outside version control.
+docker compose up -d --build
+# If using a service key instead of Google, provision one inside the data volume:
+docker compose exec api python -m ai_center.clients \
+  --registry /var/lib/ai-center/generic/clients.json create \
+  --tenant demo --subject operator --roles service_user,document_admin,dataset_admin \
+  --companies default --key-file /var/lib/ai-center/generic/operator.key
 ```
 
-Test files were removed as requested. These commands check syntax and CLI entry
-points; they do not verify live Odoo, providers, GPU execution or VPS deployment.
+The container runs as a non-root user, exposes the API on host loopback port 8002, and stores data in a named volume. Terminate HTTPS at a reverse proxy. Configure explicit hosts/origins and trusted proxy addresses; the application does not trust caller-provided forwarding headers. The model provider inside Docker needs a reachable HTTPS endpoint; container loopback is not the host's loopback.
+
+```bash
+python -m unittest discover -s tests -v
+python -m compileall -q ai_center finetune script odoo_addons
+```
+
+The SQLite queue/worker deployment is **single-node, one API worker**. Multiple machines require a different shared database/job infrastructure; PostgreSQL/Redis/HA and external security/load review are not claimed here. Readiness checks local persistence and provider configuration, not a successful remote inference. Google credentials and a live model/Qdrant are operator-supplied services.
+
+Odoo remains an opt-in compatibility deployment: install `ai_center/requirements-odoo.txt` and explicitly set `AI_PROFILE=odoo`. Existing production env files need that variable before upgrading. Legacy installers configure Odoo; they are not the generic install path.
+
+Source evaluation and remaining work: [SOURCE_REVIEW.md](SOURCE_REVIEW.md). Architecture reference: [fastapi-ai-starter](https://github.com/NotBeBarnon/fastapi-ai-starter).

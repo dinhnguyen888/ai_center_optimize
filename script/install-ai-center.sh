@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the AI API runtime and provision its private services.
+# Install the optional legacy Odoo stack. Use Dockerfile/runtime.env.example for the generic backend.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 python3 "$AIC_REPO/script/lib/provision.py" prefix
@@ -37,7 +37,7 @@ mv "$AIC_STAGING" /opt/ai-center/source
 AIC_STAGING=''
 chmod -R a+rX /opt/ai-center/source /opt/ai-center/python
 "$AIC_UV" pip install --python /opt/ai-center/api-venv/bin/python --link-mode copy \
-  -r /opt/ai-center/source/ai_center/requirements.txt
+  -r /opt/ai-center/source/ai_center/requirements-odoo.txt
 if ! command -v ollama >/dev/null 2>&1; then
   curl -fsSL https://ollama.com/install.sh -o /opt/ai-center/tools/install-ollama.sh
   sh /opt/ai-center/tools/install-ollama.sh

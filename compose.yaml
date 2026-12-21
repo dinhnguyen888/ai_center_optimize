@@ -1,0 +1,15 @@
+services:
+  api:
+    build: .
+    env_file: ${AI_ENV_FILE:-./runtime.env}
+    ports:
+      - "127.0.0.1:8002:8000"
+    volumes:
+      - ai-center-data:/var/lib/ai-center/generic
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  ai-center-data:

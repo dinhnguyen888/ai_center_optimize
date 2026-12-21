@@ -23,7 +23,14 @@ class Vectors:
                 self.settings.qdrant_url.rstrip("/") + path,
                 method=method,
                 data=json.dumps(payload).encode() if payload is not None else None,
-                headers={"Content-Type": "application/json"},
+                headers={
+                    "Content-Type": "application/json",
+                    **(
+                        {"api-key": self.settings.qdrant_api_key}
+                        if self.settings.qdrant_api_key
+                        else {}
+                    ),
+                },
             )
             with build_opener(ProxyHandler({})).open(
                 request, timeout=max(0.01, min(seconds, 30))

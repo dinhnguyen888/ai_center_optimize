@@ -75,6 +75,7 @@ class Execution:
         settings = {
             k: str(v) if hasattr(v, "__fspath__") else v
             for k, v in asdict(self.settings).items()
+            if not k.endswith(("_secret", "_api_key"))
         }
         return {"settings": settings, "job": job, "payload": payload}
 

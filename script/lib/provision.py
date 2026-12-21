@@ -271,6 +271,7 @@ def runtime(config):
         shutil.copyfile(REPO / "ai_center/config/regex-rules.example.json", rules)
     rules.chmod(0o644)
     values = dict(
+        AI_PROFILE="odoo",
         AI_DATA_DIR=STATE,
         AI_ROUTER_MODEL=STATE / "router.json",
         AI_ROUTER_THRESHOLD="0.70",
@@ -307,6 +308,9 @@ def runtime(config):
             "".join(f"{name}={value}\n" for name, value in values.items())
         )
         environment.chmod(0o600)
+    elif not any(line.strip().startswith("AI_PROFILE=") for line in environment.read_text().splitlines()):
+        with environment.open("a") as stream:
+            stream.write("\nAI_PROFILE=odoo\n")
     unit = (
         (REPO / "ai_center/systemd/ai-center.service.example")
         .read_text()

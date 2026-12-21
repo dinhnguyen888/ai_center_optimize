@@ -41,3 +41,7 @@ Thumbs.db
 
 # Ignore hidden directories at every level.
 .*/
+
+# Publish the container context rules; keep operator credentials private.
+!/.dockerignore
+/runtime.env

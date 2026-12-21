@@ -9,13 +9,47 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from ai_center.auth import require
 from ai_center.models.schemas import ServiceError, reference_time
 
-STOPWORDS = set(
-    (
-        "how many what which is are the a an of for in to does "
-        "do can please according have days day bao nhieu ngay la"
-        " cua theo cho o co nao hay vui long va tai lieu duoc so"
-    ).split()
-)
+STOPWORDS = {
+    "how",
+    "many",
+    "what",
+    "which",
+    "is",
+    "are",
+    "the",
+    "a",
+    "an",
+    "of",
+    "for",
+    "in",
+    "to",
+    "does",
+    "do",
+    "can",
+    "please",
+    "according",
+    "have",
+    "days",
+    "day",
+    "bao",
+    "nhieu",
+    "ngay",
+    "la",
+    "cua",
+    "theo",
+    "cho",
+    "o",
+    "co",
+    "nao",
+    "hay",
+    "vui",
+    "long",
+    "va",
+    "tai",
+    "lieu",
+    "duoc",
+    "so",
+}
 
 
 def folded(value):
@@ -155,17 +189,17 @@ class Documents:
                     ),
                 )
             )
-        return dict(
-            request_id=body["request_id"],
-            kind="ingest",
-            company_id=body["company_id"],
-            upload_id=upload["upload_id"],
-            upload_content_hash=upload["content_hash"],
-            document_id=document_id,
-            title=title,
-            grants=grants,
-            replace=replace,
-        )
+        return {
+            "request_id": body["request_id"],
+            "kind": "ingest",
+            "company_id": body["company_id"],
+            "upload_id": upload["upload_id"],
+            "upload_content_hash": upload["content_hash"],
+            "document_id": document_id,
+            "title": title,
+            "grants": grants,
+            "replace": replace,
+        }
 
     def pages(self, upload):
         if upload["media_type"] != "text/markdown":
@@ -280,20 +314,30 @@ class Documents:
                 count = db.execute(
                     (
                         "SELECT COUNT(*) FROM knowledge_documents WHERE "
-                        "status='active' AND document_id!=?"
+                        "status='active' AND document_id!=? AND tenant_id=?"
                     ),
-                    (document_id,),
+                    (document_id, ctx["tenant_id"]),
                 ).fetchone()[0]
                 pages = db.execute(
                     (
                         "SELECT COALESCE(SUM(v.page_count),0) FROM "
                         "knowledge_documents d JOIN document_versions v ON "
                         "v.version_id=d.current_version_id WHERE "
-                        "d.status='active' AND d.document_id!=?"
+                        "d.status='active' AND d.document_id!=? AND d.tenant_id=?"
                     ),
-                    (document_id,),
+                    (document_id, ctx["tenant_id"]),
                 ).fetchone()[0]
-                if count >= 50 or pages + len(texts) > 250:
+                document_limit = (
+                    self.store.settings.knowledge_document_limit
+                    if self.store.settings.profile == "generic"
+                    else 50
+                )
+                page_limit = (
+                    self.store.settings.knowledge_page_limit
+                    if self.store.settings.profile == "generic"
+                    else 250
+                )
+                if count >= document_limit or pages + len(texts) > page_limit:
                     raise ServiceError(409, "corpus_capacity")
                 for page, sequence, text in chunks:
                     rowid = db.execute(
@@ -363,22 +407,24 @@ class Documents:
                         job,
                         stage="document_activation",
                         source_refs=[
-                            dict(
-                                document_id=document_id,
-                                version_id=version_id,
-                                location="page 1",
-                            )
+                            {
+                                "document_id": document_id,
+                                "version_id": version_id,
+                                "location": "page 1",
+                            }
                         ],
                     ),
                     "succeeded",
                 )
-            return dict(
-                document_id=document_id,
-                version_id=version_id,
-                citation=dict(
-                    document_id=document_id, version_id=version_id, location="page 1"
-                ),
-            )
+            return {
+                "document_id": document_id,
+                "version_id": version_id,
+                "citation": {
+                    "document_id": document_id,
+                    "version_id": version_id,
+                    "location": "page 1",
+                },
+            }
         except BaseException as error:
             managed.unlink(missing_ok=True)
             with self.store.connect() as db:
@@ -467,8 +513,9 @@ class Documents:
                 word for word in re.findall(r"\w+", lexical) if word not in STOPWORDS
             )
         )
-        if not terms or len(terms) > 12:
+        if not terms or (len(terms) > 12 and self.store.settings.profile != "generic"):
             return []
+        terms = terms[:12]
         clauses = ['"' + term + '"' for term in terms]
         original = re.findall(r"\w+", lexical)
         for index, word in enumerate(original):
@@ -479,7 +526,9 @@ class Documents:
                 and not original[index - 1].isdigit()
             ):
                 clauses.append('NEAR("' + original[index - 1] + '" "' + word + '", 1)')
-        query = " AND ".join(clauses)
+        query = (" OR " if self.store.settings.profile == "generic" else " AND ").join(
+            clauses
+        )
         placeholders = ",".join("?" for _ in ctx["role_ids"])
         sql = f"""SELECT c.*,d.document_id,d.display_name FROM chunk_fts
           JOIN chunks c ON c.fts_rowid=chunk_fts.rowid
@@ -537,28 +586,22 @@ AND EXISTS(SELECT 1 FROM access_grants g WHERE g.document_id=d.document_id AND
     def cleanup(self):
         with self.store.connect() as db:
             db.execute(
-                (
-                    "UPDATE document_versions SET "
-                    "ingestion_state='failed',failure_code='ingestion_interrupted'"
-                    " WHERE ingestion_state='indexing' AND EXISTS(SELECT 1 "
-                    "FROM requests r WHERE r.request_pk=version_id AND "
-                    "r.state IN ('failed','denied','timed_out'))"
-                )
+                "UPDATE document_versions SET "
+                "ingestion_state='failed',failure_code='ingestion_interrupted'"
+                " WHERE ingestion_state='indexing' AND EXISTS(SELECT 1 "
+                "FROM requests r WHERE r.request_pk=version_id AND "
+                "r.state IN ('failed','denied','timed_out'))"
             )
             db.execute(
-                (
-                    "UPDATE knowledge_documents SET status='failed' WHERE "
-                    "current_version_id IS NULL AND status='staged' AND "
-                    "EXISTS(SELECT 1 FROM document_versions v WHERE "
-                    "v.document_id=knowledge_documents.document_id AND "
-                    "v.ingestion_state='failed')"
-                )
+                "UPDATE knowledge_documents SET status='failed' WHERE "
+                "current_version_id IS NULL AND status='staged' AND "
+                "EXISTS(SELECT 1 FROM document_versions v WHERE "
+                "v.document_id=knowledge_documents.document_id AND "
+                "v.ingestion_state='failed')"
             )
             retired = db.execute(
-                (
-                    "SELECT version_id,managed_path FROM document_versions "
-                    "WHERE ingestion_state IN ('failed','withdrawn')"
-                )
+                "SELECT version_id,managed_path FROM document_versions "
+                "WHERE ingestion_state IN ('failed','withdrawn')"
             ).fetchall()
             for version in retired:
                 for chunk in db.execute(

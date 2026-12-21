@@ -3,6 +3,11 @@ uvicorn==0.55.0
 pydantic==2.14.4
 python-multipart==0.0.22
 psutil==7.2.2
-scikit-learn==1.9.1
 openpyxl==3.1.5
 defusedxml==0.7.1
+
+# Generic FastAPI runtime: OIDC, provider transport and workflow orchestration.
+Authlib==1.9.12
+httpx==0.28.1
+itsdangerous==2.2.0
+langgraph==1.3.5

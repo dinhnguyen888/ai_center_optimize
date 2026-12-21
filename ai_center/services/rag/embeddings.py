@@ -13,6 +13,15 @@ def embed(engine, texts, seconds):
         or any(not isinstance(t, str) or len(t.encode()) > 8192 for t in texts)
     ):
         raise ServiceError(422, "embedding_input_limit")
+    if hasattr(engine, "embed"):
+        vectors = engine.embed(texts, seconds)
+        if len(vectors) != len(texts) or any(
+            len(v) != settings.embedding_dimensions
+            or any(not isinstance(x, (int, float)) or not math.isfinite(x) for x in v)
+            for v in vectors
+        ):
+            raise ServiceError(503, "embedding_invalid")
+        return vectors
     engine.unload(seconds=min(seconds, 10))
     value = engine.request(
         "/api/embed",

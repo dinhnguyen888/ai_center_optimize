@@ -1,11 +1,32 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
 
 @dataclass(frozen=True)
 class Settings:
+    profile: str = "generic"
+    public_url: str = "http://localhost:8000"
+    allowed_hosts: str = "localhost,127.0.0.1,testserver"
+    cors_origins: str = ""
+    cookie_secure: bool = True
+    session_seconds: int = 28800
+    api_requests_per_minute: int = 60
+    chat_requests_per_minute: int = 10
+    google_client_id: str = ""
+    google_client_secret: str = field(default="", repr=False)
+    oauth_session_secret: str = field(default="", repr=False)
+    google_allowed_domains: str = ""
+    provider_url: str = ""
+    provider_model: str = ""
+    provider_api_key: str = field(default="", repr=False)
+    provider_output_tokens: int = 4096
+    knowledge_document_limit: int = 1000
+    knowledge_page_limit: int = 10000
+    conversation_days: int = 30
+    chat_concurrency: int = 2
+    chat_context_bytes: int = 48000
     router_model: Path = Path("/var/lib/ai-center/router.json")
     router_threshold: float = 0.70
     router_margin: float = 0.15
@@ -45,6 +66,7 @@ class Settings:
     delegation_secret: Path = Path("/etc/ai-center/delegation.key")
     odoo_url: str = ""
     odoo_key_file: Path = Path("/etc/ai-center/odoo.key")
+    qdrant_api_key: str = field(default="", repr=False)
     qdrant_url: str = ""
     qdrant_collection: str = "ai_documents"
     embedding_model: str = ""
@@ -57,6 +79,68 @@ class Settings:
     extraction_version: str = "1"
 
     def __post_init__(self):
+        if self.profile == "generic" and bool(self.qdrant_url) != bool(
+            self.embedding_model
+        ):
+            raise ValueError(
+                "Hybrid retrieval requires both Qdrant and an embedding model"
+            )
+        if self.profile not in {"generic", "odoo"}:
+            raise ValueError("Unknown AI profile")
+        for address in [
+            self.public_url,
+            *filter(None, self.cors_origins.split(",")),
+            *([self.provider_url] if self.provider_url else []),
+        ]:
+            parsed = urlsplit(address)
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError("Invalid public/provider origin")
+            if parsed.scheme != "https" and parsed.hostname not in {
+                "localhost",
+                "127.0.0.1",
+                "::1",
+            }:
+                raise ValueError("HTTP is allowed only for loopback development")
+        if not self.cookie_secure and urlsplit(self.public_url).hostname not in {
+            "localhost",
+            "127.0.0.1",
+            "::1",
+        }:
+            raise ValueError("Public sessions require secure cookies")
+        if self.google_client_id and (
+            not self.google_client_secret or len(self.oauth_session_secret) < 32
+        ):
+            raise ValueError(
+                "Google login requires its secret and a stable OAuth session secret of at least 32 characters"
+            )
+        if "*" in self.cors_origins or "*" in self.allowed_hosts:
+            raise ValueError("Explicit origins and hosts required")
+        for value in (
+            self.session_seconds,
+            self.api_requests_per_minute,
+            self.chat_requests_per_minute,
+            self.conversation_days,
+            self.chat_concurrency,
+            self.provider_output_tokens,
+            self.knowledge_document_limit,
+            self.knowledge_page_limit,
+        ):
+            if value <= 0:
+                raise ValueError("Generic runtime limits must be positive")
+        if (
+            not 4096 <= self.chat_context_bytes <= 60000
+            or self.conversation_days > 365
+            or self.chat_concurrency > 16
+            or self.session_seconds > 86400
+        ):
+            raise ValueError("Generic runtime bounds exceeded")
         if not 0 < self.router_threshold <= 1 or not 0 <= self.router_margin < 1:
             raise ValueError("Invalid routing threshold")
         if not 1 <= self.clarification_limit <= 5 or not 1 <= self.codex_workers <= 3:
@@ -155,15 +239,23 @@ class Settings:
             )
         value = cls(**values)
         if (
-            value.min_memory_mb < 500
-            or value.min_disk_gb < 10
-            or value.job_memory_mb < 900
+            value.profile == "odoo"
+            and (
+                value.min_memory_mb < 500
+                or value.min_disk_gb < 10
+                or value.job_memory_mb < 900
+            )
+        ) or (
+            value.profile == "generic"
+            and (
+                value.min_memory_mb < 64
+                or value.min_disk_gb < 1
+                or value.job_memory_mb < 0
+            )
         ):
             raise ValueError(
-                (
-                    "Production resource headroom cannot be lowered below "
-                    "the verified policy"
-                )
+                "Production resource headroom cannot be lowered below "
+                "the verified policy"
             )
         for path in (value.data_dir, value.registry, value.prompt_budget):
             if not path.is_absolute():
