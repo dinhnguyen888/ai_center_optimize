@@ -2,9 +2,5 @@
             'knowledge_page_limit': {'type': 'int', 'default': 10000, 'min': 1},
             'max_upload_bytes': {'type': 'int', 'default': 10000000, 'min': 1, 'max': 10000000},
             'max_pages': {'type': 'int', 'default': 5, 'min': 1, 'max': 5},
-            'qdrant_api_key': {'type': 'str', 'default': '', 'secret': True},
-            'qdrant_url': {'type': 'str', 'default': '', 'url': 'service'},
-            'qdrant_collection': {'type': 'str', 'default': 'ai_documents'},
-            'embedding_model': {'type': 'str', 'default': ''},
-            'embedding_dimensions': {'type': 'int', 'default': 384, 'min': 1}},
- 'paired': [['qdrant_url', 'embedding_model']]}
+            'retrieval_mode': {'type': 'str', 'default': 'qdrant'},
+            'vector_fallback': {'type': 'bool', 'default': True}}}

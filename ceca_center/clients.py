@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from ceca_center.auth import Registry
+from ceca_center.config import option
 
 
 @contextmanager
@@ -37,7 +38,7 @@ def edit_registry(path):
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("--registry", type=Path, required=True)
+    parser.add_argument("--registry", type=Path, default=option("AI_REGISTRY"), required=not option("AI_REGISTRY"))
     sub = parser.add_subparsers(dest="command", required=True)
     create = sub.add_parser("create")
     create.add_argument("--tenant", required=True)

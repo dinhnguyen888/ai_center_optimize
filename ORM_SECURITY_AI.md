@@ -1,5 +1,7 @@
 # ORM, quyền truy cập và khả năng AI
 
+Từ P5, SQLAlchemy 2.0 thực hiện CRUD và ánh xạ model. API addon, quyền và lifecycle vẫn thuộc CECA. Xem [giao dịch, Alembic và RAG](P5.md).
+
 ## Metadata và cache giao dịch · P3.5.2
 
 Gọi `env["study.topic"].fields_get()` hoặc `fields_get(["exercises"], ["type", "relation"])` từ Python. Kết quả là dict mới theo tên trường. Thuộc tính gồm type, required, readonly và khi phù hợp có relation hoặc depends. Trường thường dùng tên kiểu Python. readonly mô tả cách ghi trường, không bảo đảm người dùng có quyền ghi.
@@ -168,6 +170,7 @@ Trong register, dùng `registry.ai.add(kind, name, Schema, handler, role="servic
 | prompt | study.prompt | Câu hỏi từ dịch vụ education.revision |
 | workflow | study.practice | Ghép tool → prompt → agent |
 | agent | chat.answer | Tạo hội thoại, chạy luồng chat thông thường và trả JSON |
+| rag | knowledge.search | Tìm kiếm mặc định, kết hợp Qdrant và PostgreSQL theo quyền |
 | rag | knowledge.lexical | Tìm kiếm văn bản có kiểm tra quyền |
 | provider | chat.default | Trả bộ lặp token bất đồng bộ cho ChatGraph |
 

@@ -1,5 +1,7 @@
 # CECA Center · CLI và TUI
 
+Xem [P5](P5.md) cho `ceca --workspace sales vectors status` và `ceca --workspace sales vectors reindex`. Hai lệnh cần `document_admin`. Đặt `CECA_KEY_FILE` trong `ceca.conf` hoặc dùng `--key-file`.
+
 ## Cài trên Linux hoặc WSL
 
 Trong virtualenv của checkout, chạy `python -m pip install -e '.[tui]'`. Nếu chỉ chạy script và worker, cài `python -m pip install -e .`. Dùng cùng profile generic, biến môi trường PostgreSQL, registry và AI_DATA_DIR như [hướng dẫn vận hành](OPERATIONS.md). Sao lưu, dừng API và worker trước khi nâng cấp. Một bản cài chỉ chạy một worker. TUI kết nối trực tiếp ứng dụng cục bộ, không tự khởi động worker hoặc mở HTTP.

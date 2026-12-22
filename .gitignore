@@ -43,3 +43,4 @@ Thumbs.db
 !/.agents/skills/
 /.agents/skills/*
 !/.agents/skills/ceca-center-addon/
+ceca.conf

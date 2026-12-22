@@ -89,7 +89,7 @@ def validate(settings, specs, pairs):
             raise ValueError(f"Settings {first} and {second} must be configured together")
 
 
-def compose(base, *, paths=None, module="ceca_center.settings"):
+def compose(base, *, paths=None, validator=None, module="ceca_center.settings"):
     specs, pairs = declarations(paths)
     reserved = {item.name for item in fields(base)} | set(dir(base))
     if reserved & specs.keys():
@@ -98,6 +98,8 @@ def compose(base, *, paths=None, module="ceca_center.settings"):
     def post_init(self):
         base.__post_init__(self)
         validate(self, specs, pairs)
+        if validator:
+            validator(self)
 
     result = make_dataclass("Settings", [
         (name, TYPES[spec["type"]], field(default=spec["default"],

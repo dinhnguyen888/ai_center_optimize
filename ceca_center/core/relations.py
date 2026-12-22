@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from hashlib import sha256
 
+import sqlalchemy as sa
 from psycopg import sql
 
 from ceca_center.models.schemas import ServiceError
@@ -25,7 +26,11 @@ class Computed:
 
 
 def link_name(table, key):
-    return sql.Identifier("link_" + sha256(f"{table}.{key}".encode()).hexdigest()[:32])
+    return "link_" + sha256(f"{table}.{key}".encode()).hexdigest()[:32]
+
+
+def link_table(table, key):
+    return sa.table(link_name(table,key),sa.column("src",sa.Text),sa.column("dst",sa.Text))
 
 
 def finalize(registry, db):
@@ -50,7 +55,7 @@ def finalize(registry, db):
                     src TEXT REFERENCES {}(id) ON DELETE CASCADE,
                     dst TEXT REFERENCES {}(id) ON DELETE CASCADE,
                     PRIMARY KEY(src,dst))""").format(
-                        link_name(table, key), sql.Identifier(table), sql.Identifier(related)))
+                        sql.Identifier(link_name(table, key)), sql.Identifier(table), sql.Identifier(related)))
             else:
                 constraint = "ref_" + sha256(f"{table}.{key}".encode()).hexdigest()[:32]
                 if not db.execute("SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass(%s) AND conname=%s",
@@ -111,10 +116,9 @@ class Relations:
         if isinstance(field, One2many):
             rows = target.search({field.inverse: record_id}, limit=100)
         else:
-            link = link_name(self.table_name, key)
+            link = link_table(self.table_name, key)
             with self.env.store.connect() as db:
-                ids = [r[0] for r in db.execute(
-                    sql.SQL("SELECT dst FROM {} WHERE src=%s").format(link), (record_id,))]
+                ids = db.connection.scalars(sa.select(link.c.dst).where(link.c.src == record_id)).all()
             rows = target.search([("id", "in", ids)], limit=100)
         return target.browse([r["id"] for r in rows])
 
@@ -122,18 +126,17 @@ class Relations:
         field = getattr(self.model, key, None)
         if not isinstance(field, Many2many) or not isinstance(ids, (list, tuple)):
             raise ServiceError(422, "invalid_relation")
-        link = link_name(self.table_name, key)
+        link = link_table(self.table_name, key)
         with self.env.store.atomic() as db:
             scope, _ = self._access("write")
             self._check_rules(db, "write", record_id)
             scope["id"] = record_id
-            if not db.execute(sql.SQL("SELECT 1 FROM {} WHERE {} FOR UPDATE").format(
-                    self.table, self._where(scope)), tuple(scope.values())).fetchone():
+            if not self._exists(db, scope, lock=True):
                 raise ServiceError(404, "not_found")
             targets = self.env[field.target].browse(ids)
             targets.read()
-            db.execute(sql.SQL("DELETE FROM {} WHERE src=%s").format(link), (record_id,))
-            for dst in targets.ids:
-                db.execute(sql.SQL("INSERT INTO {} VALUES(%s,%s)").format(link), (record_id, dst))
+            db.connection.execute(sa.delete(link).where(link.c.src == record_id))
+            if targets.ids:
+                db.connection.execute(sa.insert(link),[{"src":record_id,"dst":dst} for dst in targets.ids])
         self.env.invalidate_all()
 

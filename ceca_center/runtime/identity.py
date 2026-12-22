@@ -172,6 +172,50 @@ class Identity:
             )
         return token
 
+    def csrf_token(self, ctx):
+        with self.store.connect() as db:
+            row = db.execute(
+                "SELECT csrf FROM web_sessions WHERE digest=%s",
+                (ctx["credential_digest"],),
+            ).fetchone()
+        if not row:
+            raise ServiceError(403, "browser_session_required")
+        return row[0]
+
+    def tenants(self, ctx):
+        with self.store.connect() as db:
+            return [r[0] for r in db.execute(
+                "SELECT tenant_id FROM memberships WHERE user_id=%s AND enabled=1",
+                (ctx["subject_id"],),
+            )]
+
+    def switch_tenant(self, ctx, tenant_id):
+        if ctx["credential_source"] != "google_session":
+            raise ServiceError(403, "browser_session_required")
+        new = secrets.token_urlsafe(48)
+        with self.store.connect() as db:
+            db.execute("SELECT pg_advisory_xact_lock(19761201)")
+            if not db.execute(
+                "SELECT 1 FROM memberships WHERE user_id=%s AND tenant_id=%s AND enabled=1",
+                (ctx["subject_id"], tenant_id),
+            ).fetchone():
+                raise ServiceError(403, "membership_required")
+            db.execute(
+                "DELETE FROM web_sessions WHERE digest=%s", (ctx["credential_digest"],)
+            )
+            db.execute(
+                "INSERT INTO web_sessions VALUES(%s,%s,%s,%s,%s,%s)",
+                (
+                    digest(new),
+                    ctx["subject_id"],
+                    tenant_id,
+                    secrets.token_urlsafe(32),
+                    time.time() + self.settings.session_seconds,
+                    time.time(),
+                ),
+            )
+        return new
+
     def revoke(self, value):
         with self.store.connect() as db:
             db.execute("DELETE FROM web_sessions WHERE digest=%s", (value,))

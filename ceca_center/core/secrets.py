@@ -1,6 +1,6 @@
 """Workspace credentials. Only trusted addon code can resolve a plaintext value."""
 import json
-import os
+from ceca_center.config import required_option
 import stat
 from pathlib import Path
 
@@ -27,7 +27,7 @@ class Secrets:
     @staticmethod
     def cipher():
         try:
-            path = Path(os.environ["CECA_MASTER_KEY_FILE"])
+            path = Path(required_option("CECA_MASTER_KEY_FILE"))
             mode = path.stat().st_mode
             if not path.is_absolute() or not stat.S_ISREG(mode) or mode & 0o077:
                 raise ValueError

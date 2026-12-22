@@ -6,7 +6,6 @@ The persistence API owns conversation/turn IDs, never a caller-selected graph ch
 
 import asyncio
 import json
-import time
 from contextlib import aclosing
 from typing import TypedDict
 
@@ -15,7 +14,6 @@ from langgraph.graph import END, START, StateGraph
 from starlette.concurrency import run_in_threadpool
 
 from ceca_center.models.schemas import ServiceError
-from ceca_center.addons.knowledge.rag.vector_store import Vectors
 
 
 class ChatState(TypedDict, total=False):
@@ -56,9 +54,7 @@ class ChatGraph:
         )  # Durable turns/leases live in Conversations, not in-memory graph state.
 
     async def authorize(self, state):
-        ctx = await run_in_threadpool(
-            self.conversations.current, state["ctx"], state["workspace"]
-        )
+        ctx = await run_in_threadpool(self.conversations.current, state["ctx"], state["workspace"])
         history = await run_in_threadpool(
             self.conversations.history, ctx, state["turn"]["conversation_id"]
         )
@@ -77,19 +73,11 @@ class ChatGraph:
         if state["use_rag"]:
             env = self.registry.env(state["ctx"], state["workspace"])
             chunks = await self.registry.ai.call(
-                env, "rag", "knowledge.lexical", {"question": state["question"]},
+                env,
+                "rag",
+                "knowledge.search",
+                {"question": state["question"]},
             )
-            if self.documents.store.settings.qdrant_url:
-                semantic = await run_in_threadpool(
-                    Vectors(self.documents).search,
-                    state["ctx"],
-                    state["workspace"],
-                    state["question"],
-                    time.time() + 30,
-                )
-                seen = {c["chunk_id"] for c in chunks}
-                chunks.extend(c for c in semantic if c["chunk_id"] not in seen)
-            chunks = chunks[:6]
             if not chunks:
                 raise ServiceError(422, "insufficient_evidence")
         sources = [
@@ -101,14 +89,8 @@ class ChatGraph:
             }
             for c in chunks
         ]
-        with self.documents.store.connect() as db:
-            for source in sources:
-                origin = db.execute(
-                    "SELECT source,license FROM knowledge_provenance WHERE document_id=%s AND tenant_id=%s",
-                    (source["document_id"], state["ctx"]["tenant_id"]),
-                ).fetchone()
-                if origin:
-                    source.update(dict(origin))
+        if sources:
+            await run_in_threadpool(self.documents.add_origins, env, sources)
         await run_in_threadpool(
             self.conversations.check_sources, state["ctx"], state["workspace"], sources
         )
@@ -121,15 +103,10 @@ class ChatGraph:
             system += "\n" + state["agent_prompt"]
         if state["chunks"]:
             system += "\nReference data (JSON):\n" + json.dumps(
-                [
-                    {"source": i + 1, "text": c["text"]}
-                    for i, c in enumerate(state["chunks"])
-                ],
+                [{"source": i + 1, "text": c["text"]} for i, c in enumerate(state["chunks"])],
                 ensure_ascii=False,
             )
-        inputs = state.get("input_messages") or [
-            {"role": "user", "content": state["question"]}
-        ]
+        inputs = state.get("input_messages") or [{"role": "user", "content": state["question"]}]
         # Application/system preferences from a client remain user-supplied text;
         # they never replace the server's permission or retrieval policy.
         inputs = [
@@ -140,10 +117,7 @@ class ChatGraph:
         ]
         messages = [{"role": "system", "content": system}, *state["messages"], *inputs]
         limit = self.documents.store.settings.chat_context_bytes
-        while (
-            len(messages) > 2
-            and len(json.dumps(messages, ensure_ascii=False).encode()) > limit
-        ):
+        while len(messages) > 2 and len(json.dumps(messages, ensure_ascii=False).encode()) > limit:
             del messages[1:3]
         if len(json.dumps(messages, ensure_ascii=False).encode()) > limit:
             raise ServiceError(413, "context_limit")
@@ -174,8 +148,7 @@ class ChatGraph:
                     await run_in_threadpool(catalog.router.settle, key, name, counts)
 
     async def generate_stream(self, env, state, messages, answer, writer, provider):
-        stream = await self.registry.ai.call(env, "provider", provider,
-                                             {"messages": messages})
+        stream = await self.registry.ai.call(env, "provider", provider, {"messages": messages})
         async for token in stream:
             # Re-check session/membership and document grants before every emitted delta.
             await run_in_threadpool(
@@ -213,9 +186,7 @@ class ChatGraph:
         try:
             async with asyncio.timeout(self.documents.store.settings.deadline_seconds):
                 async with aclosing(
-                    self.graph.astream(
-                        state, stream_mode="custom", config={"recursion_limit": 8}
-                    )
+                    self.graph.astream(state, stream_mode="custom", config={"recursion_limit": 8})
                 ) as events:
                     async for event in events:
                         if event["event"] == "completed":

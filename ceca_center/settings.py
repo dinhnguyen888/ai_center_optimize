@@ -1,4 +1,4 @@
-import os
+from ceca_center.config import deployment_defaults, option, validate_deployment
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -101,8 +101,10 @@ class CoreSettings:
     def from_env(cls):
         defaults = cls()
         values = {}
+        deployment = deployment_defaults()
         for name in cls.__dataclass_fields__:
-            raw = os.environ.get("AI_" + name.upper())
+            key = "AI_" + name.upper()
+            raw = option(key, deployment.get(key))
             if raw is None:
                 continue
             old = getattr(defaults, name)
@@ -138,4 +140,4 @@ class CoreSettings:
 
 
 # Literal declarations preserve the existing constructor and dataclasses.replace API.
-Settings = compose(CoreSettings)
+Settings = compose(CoreSettings, validator=validate_deployment)

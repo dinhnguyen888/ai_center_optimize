@@ -1,5 +1,7 @@
 # CECA Center
 
+**[Bàn giao P5](HANDOFF.md) · [Cấu hình và kiểm thử SQLAlchemy, Qdrant, RAG](P5.md) · [Mẫu ceca.conf](ceca.conf.example)**
+
 [Vận hành VPS · doctor, backup, restore và deploy](VPS.md) — chạy CLI trên host từ thư mục chứa compose.yaml.
 
 [Điều phối nhiều agent, định tuyến provider, hạn mức và đánh giá hồi quy](AGENT_OPERATIONS.md)
@@ -102,7 +104,7 @@ The provider is injected through `create_app(settings, provider=...)`; an adapte
 
 ## Authentication and authorization
 
-Copy and edit [runtime.env.example](ceca_center/runtime.env.example). Google login needs `AI_GOOGLE_CLIENT_ID`, `AI_GOOGLE_CLIENT_SECRET` and a stable random `AI_OAUTH_SESSION_SECRET` of at least 32 characters. Register the exact redirect URI `${AI_PUBLIC_URL}/auth/google/callback` in Google Cloud.
+Copy [ceca.conf.example](ceca.conf.example) to `ceca.conf` only on a new installation. Set `CECA_CONFIG` to select a different file. Google login needs `AI_GOOGLE_CLIENT_ID`, `AI_GOOGLE_CLIENT_SECRET` and a stable random `AI_OAUTH_SESSION_SECRET` of at least 32 characters. Register the exact redirect URI `${AI_PUBLIC_URL}/auth/google/callback` in Google Cloud.
 
 Authlib handles authorization code + PKCE, one-use state and OIDC nonce/signature/issuer/audience/expiry validation. Google `sub` identifies an account; email is profile metadata. A verified first login creates a private personal tenant with `service_user` and `document_admin`. It never grants dataset administration or joins an organization by matching an email suffix. `AI_GOOGLE_ALLOWED_DOMAINS`, when set, checks Google's verified `hd` claim.
 
@@ -158,7 +160,7 @@ The same LangGraph, authorization, leases and durable turns handle these calls. 
 
 POST `/api/v1/knowledge` with `workspace_id`, `title`, UTF-8 `markdown`, `source` and `license`. Ingestion is queued; use the returned request reference at `/api/v1/ai/requests/{request_id}` to inspect completion. GET `/api/v1/knowledge` lists active permitted documents. Existing `/api/v1/documents` version/access/withdraw routes remain available; their `company_id` field is a legacy alias for workspace scope.
 
-The default RAG path uses durable PostgreSQL full-text search with permission filters. Set **both** `AI_QDRANT_URL` and `AI_EMBEDDING_MODEL` for hybrid retrieval, and configure matching `AI_EMBEDDING_DIMENSIONS`. Set `AI_QDRANT_API_KEY` for a protected Qdrant service. Embeddings come from the configured provider; there are no synthetic embedding fallbacks. Qdrant candidates and lexical results are rechecked against current document grants before use and before streamed deltas. History that cites withdrawn/restricted sources is blocked too. Bytes already delivered to a client cannot be revoked.
+The default deployment combines Qdrant and PostgreSQL full-text search with reciprocal rank fusion. Set `AI_RETRIEVAL_MODE=lexical` for keyword-only retrieval. Configure `AI_EMBEDDING_PROVIDER_URL`, `AI_EMBEDDING_MODEL` and the matching `AI_EMBEDDING_DIMENSIONS`. See [P5](P5.md) for reindexing and fallback. Set `AI_QDRANT_API_KEY` for a protected Qdrant service. Embeddings come from the configured provider; there are no synthetic embedding fallbacks. Qdrant candidates and lexical results are rechecked against current document grants before use and before streamed deltas. History that cites withdrawn/restricted sources is blocked too. Bytes already delivered to a client cannot be revoked.
 
 Import a local corpus with explicit provenance:
 
@@ -172,7 +174,7 @@ The bundled corpus is one CC0 smoke-test example, **not** a validated education/
 
 PUT `/api/v1/turns/{turn_id}/feedback` records `rating`, optional `correction` and `consent` (default false). `AI_COLLECT_SAMPLES=true`, `sample_collect`, and per-turn consent are all required for collection. Authorized `/api/v1/feedback/export` emits pending, redacted candidates with a provider-independent schema; corrections are not automatically approved. Revoking consent removes that turn from subsequent exports. Exported copies cannot be recalled.
 
-The existing Excel review/versioned router/Qwen dataset-release APIs remain as specialized facilities, described in the [archived dataset notes](ODOO.md). No route automatically trains or promotes a model.
+The Excel review and dataset-release APIs support human review and controlled exports. CECA does not include model training or automatic promotion.
 
 ## Deployment and checks
 
@@ -180,8 +182,8 @@ The existing Excel review/versioned router/Qwen dataset-release APIs remain as s
 # First install only. Preserve both env files on subsequent deployments.
 umask 077
 test -e .env || printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env
-test -e runtime.env || cp ceca_center/runtime.env.example runtime.env
-# Edit runtime.env; keep it private and outside version control.
+test -e ceca.conf || cp ceca.conf.example ceca.conf
+# Edit ceca.conf. Grant read access to container UID 10001 and keep secrets private.
 docker compose up -d --build
 # If using a service key instead of Google, provision one inside the data volume:
 docker compose exec api python -m ceca_center.clients \
@@ -198,7 +200,7 @@ python -m unittest discover -s tests -v
 python -m compileall -q ceca_center custom_addons
 ```
 
-The PostgreSQL queue/worker deployment is **single-node, one API worker**. Multiple machines require a different shared database/job infrastructure; Redis/HA and external security/load review are not claimed here. Readiness checks local persistence and provider configuration, not a successful remote inference. Google credentials and a live model/Qdrant are operator-supplied services.
+The PostgreSQL queue/worker deployment is **single-node, one API worker**. Multiple machines require a different shared database/job infrastructure; Redis/HA and external security/load review are not claimed here. Readiness checks local persistence and provider configuration, not a successful remote inference. Compose declares an internal Qdrant service. Operators supply the embedding and chat endpoints and any Google credentials.
 
 The Markdown importer moved to `python -m ceca_center.addons.knowledge.import_knowledge`. Update scripts that use the former runtime path. See [addon ownership and migration notes](ADDONS.md#phạm-vi-addon).
 
@@ -206,7 +208,7 @@ CECA supports only `AI_PROFILE=generic` (default). Legacy ERP deployments must u
 
 Architecture reference: [fastapi-ai-starter](https://github.com/NotBeBarnon/fastapi-ai-starter).
 
-Kiểm tra dependency kiến trúc không cần PostgreSQL: `python -m ceca_center.core.architecture`. Kiểm tra này cũng nằm trong tests/test_addon_boundaries.py.
+Xem [chuẩn thư mục và SQL](ADDONS.md#chuẩn-thư-mục-và-sql) trước khi tạo addon. Chạy `python -m ceca_center.core.architecture` để kiểm tra phụ thuộc và vị trí SQL mà không cần PostgreSQL.
 
 Deployment settings are declared by their owning addons through manifest `settings`
 and literal `__settings__.py` files. Existing `Settings(...)`, `dataclasses.replace`

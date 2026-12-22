@@ -1,4 +1,8 @@
+from uuid import UUID, uuid4
+
 from pydantic import BaseModel, ConfigDict, Field
+
+from ceca_center.routes.common import Input, NewConversation
 
 
 class Grant(BaseModel):
@@ -19,3 +23,15 @@ class DocumentIngest(BaseModel):
 class DocumentAccess(BaseModel):
     model_config = ConfigDict(extra="forbid")
     grants: list[Grant] = Field(max_length=100)
+
+
+class Query(Input):
+    question: str = Field(min_length=1, max_length=12000)
+
+
+class KnowledgeInput(NewConversation):
+    title: str = Field(min_length=1, max_length=200)
+    markdown: str = Field(min_length=1, max_length=48000)
+    source: str = Field(min_length=1, max_length=1000)
+    license: str = Field(min_length=1, max_length=200)
+    request_id: UUID = Field(default_factory=uuid4)

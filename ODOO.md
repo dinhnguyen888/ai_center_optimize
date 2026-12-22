@@ -134,7 +134,7 @@ imports expire after 24 hours. Downloads recheck source permissions and expiry;
 source expiry/deletion triggers release cleanup. Downloaded files cannot be
 revoked by the API.
 
-Offline training has been removed. See the [archived training notes](QWEN_ARCHIVE.md).
+Offline training code and its notes have been removed from the repository.
 
 ## Source checks
 

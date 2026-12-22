@@ -7,9 +7,8 @@ from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from ceca_center.auth import require
-from ceca_center.models.schemas import ServiceError
 from ceca_center.core.orchestration.worker import check_resources
-
+from ceca_center.models.schemas import ServiceError
 from ceca_center.routes.dependencies import context
 
 
@@ -31,9 +30,7 @@ def build_router(app):
         audit.guard()
         check_resources(settings)
         data = await file.read(settings.max_upload_bytes + 1)
-        row = await run_in_threadpool(
-            uploads.create, ctx, company_id, data, file.filename or ""
-        )
+        row = await run_in_threadpool(uploads.create, ctx, company_id, data, file.filename or "")
         return {
             k: row[k]
             for k in (
@@ -47,51 +44,47 @@ def build_router(app):
 
     @router.get("/api/v1/ai/requests/{request_id}")
     def receipt(request_id: str, request: Request, ctx=Depends(context)):
+        return authorized_receipt(request_id, request, ctx)[0]
+
+    def authorized_receipt(request_id, request, ctx):
         request.state.request_id = request_id
         require(ctx, "service_user")
         row = store.get(ctx, request_id)
         payload = json.loads(row["payload"])
         require(ctx, "service_user", payload["company_id"])
         result = json.loads(row["result_metadata"]) if row["result_metadata"] else None
-        source_model = app.state.registry.env(
-            ctx, payload["company_id"]
-        )["knowledge.request_source"]
+        source_model = app.state.addons.env(ctx, payload["company_id"])["knowledge.request_source"]
         source_refs = [
             {key: source[key] for key in ("document_id", "version_id", "location")}
-            for source in source_model.search(
-                [("request_pk", "=", row["request_pk"])], limit=100
-            )
+            for source in source_model.pages([("request_pk", "=", row["request_pk"])])
         ]
-        if source_refs and not documents.citations_allowed(
-            ctx, payload["company_id"], source_refs
-        ):
+        if source_refs and not documents.citations_allowed(ctx, payload["company_id"], source_refs):
             raise ServiceError(403, "document_access_changed")
         if (
             result
             and result.get("citations")
-            and not documents.citations_allowed(
-                ctx, payload["company_id"], result["citations"]
-            )
+            and not documents.citations_allowed(ctx, payload["company_id"], result["citations"])
         ):
             raise ServiceError(403, "document_access_changed")
-        return {
-            "request_id": request_id,
-            "state": row["state"],
-            "stage": row["stage"],
-            "result": result,
-            "error": {"code": row["error_code"]} if row["error_code"] else None,
-            "queue_wait_seconds": (row["started_at"] or time.time())
-            - row["accepted_at"],
-            "active_seconds": ((row["finished_at"] or time.time()) - row["started_at"])
-            if row["started_at"]
-            else 0,
-        }
+        return (
+            {
+                "request_id": request_id,
+                "state": row["state"],
+                "stage": row["stage"],
+                "result": result,
+                "error": {"code": row["error_code"]} if row["error_code"] else None,
+                "queue_wait_seconds": (row["started_at"] or time.time()) - row["accepted_at"],
+                "active_seconds": ((row["finished_at"] or time.time()) - row["started_at"])
+                if row["started_at"]
+                else 0,
+            },
+            row["request_pk"],
+            bool(source_refs or (result and result.get("citations"))),
+        )
 
     @router.get("/api/v1/ai/requests/{request_id}/events")
     async def events(request_id: str, request: Request, ctx=Depends(context)):
-        receipt(request_id, request, ctx)
-        row = store.get(ctx, request_id)
-        pk = row["request_pk"]
+        _, pk, _ = await run_in_threadpool(authorized_receipt, request_id, request, ctx)
         streams.subscribe(pk)
 
         async def generate():
@@ -103,26 +96,19 @@ def build_router(app):
                     current = registry.resolve(ctx["credential_digest"])
                     if current["subject_id"] != ctx["subject_id"]:
                         raise ServiceError(403, "access_revoked")
-                    value = await run_in_threadpool(
-                        receipt, request_id, request, current
+                    value, current_pk, grounded = await run_in_threadpool(
+                        authorized_receipt, request_id, request, current
                     )
+                    if current_pk != pk:
+                        raise ServiceError(403, "access_revoked")
                     if value["state"] != last_state:
                         yield (
                             "event: state\ndata: "
-                            + json.dumps(
-                                {"state": value["state"], "stage": value["stage"]}
-                            )
+                            + json.dumps({"state": value["state"], "stage": value["stage"]})
                             + "\n\n"
                         )
                         last_state = value["state"]
-                    with store.connect() as db:
-                        progress = db.execute(
-                            (
-                                "SELECT seq,event,metadata FROM trace_events WHERE "
-                                "request_pk=%s AND seq>%s ORDER BY seq LIMIT 100"
-                            ),
-                            (pk, last_trace),
-                        ).fetchall()
+                    progress = await run_in_threadpool(store.trace_events, pk, after=last_trace)
                     for frame in progress:
                         last_trace = frame["seq"]
                         yield (
@@ -136,14 +122,9 @@ def build_router(app):
                             )
                             + "\n\n"
                         )
-                    grounded = app.state.knowledge_sources(
-                        current, payload["company_id"], pk
-                    )
                     for sequence, event, data in streams.frames(pk, after):
                         after = sequence
-                        if event != "progress" and not (
-                            grounded and event == "answer_delta"
-                        ):
+                        if event != "progress" and not (grounded and event == "answer_delta"):
                             yield (
                                 "id: "
                                 + str(sequence)
@@ -164,9 +145,7 @@ def build_router(app):
                     await asyncio.sleep(0.5)
             except ServiceError as error:
                 yield (
-                    "event: failed\ndata: "
-                    + json.dumps({"error": {"code": error.code}})
-                    + "\n\n"
+                    "event: failed\ndata: " + json.dumps({"error": {"code": error.code}}) + "\n\n"
                 )
             finally:
                 streams.unsubscribe(pk)
@@ -179,20 +158,9 @@ def build_router(app):
 
     @router.get("/api/v1/ai/requests/{request_id}/trace")
     def trace_events(request_id: str, request: Request, ctx=Depends(context)):
-        receipt(request_id, request, ctx)
-        row = store.get(ctx, request_id)
-        with store.connect() as db:
-            return {
-                "events": [
-                    dict(v, metadata=json.loads(v["metadata"]))
-                    for v in db.execute(
-                        (
-                            "SELECT * FROM trace_events WHERE request_pk=%s ORDER BY "
-                            "seq LIMIT 1000"
-                        ),
-                        (row["request_pk"],),
-                    )
-                ]
-            }
+        _, pk, _ = authorized_receipt(request_id, request, ctx)
+        return {
+            "events": [dict(v, metadata=json.loads(v["metadata"])) for v in store.trace_events(pk)]
+        }
 
     return router

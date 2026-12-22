@@ -14,12 +14,14 @@ from openpyxl.styles import Font, Protection
 from openpyxl.worksheet.datavalidation import DataValidation
 from pydantic import ValidationError
 
-from ceca_center.auth import require
-from ceca_center.models.schemas import ServiceError
-from .decision import Decision
 from ceca_center.addons.datasets.tool_schemas import DEFINITIONS
 from ceca_center.addons.knowledge.rag.documents import Documents
+from ceca_center.auth import require
 from ceca_center.core.redaction import redact
+from ceca_center.models.schemas import ServiceError
+
+from . import persistence as queries
+from .decision import Decision
 
 COLUMNS = {
     "Router": [
@@ -71,16 +73,12 @@ def canonical(value):
 
 class Datasets:
     registry = None
+
     def __init__(self, store):
         self.store = store
 
     def source(self, db, ctx, sample_id):
-        row = db.execute(
-            "SELECT s.*,r.payload FROM training_samples s JOIN requests r "
-            "ON r.request_pk=s.request_pk WHERE s.sample_id=%s AND s.tenant_id=%s "
-            "AND s.expires_at>%s AND s.review_state!='rejected'",
-            (sample_id, ctx["tenant_id"], time.time()),
-        ).fetchone()
+        row = queries.sample(db, sample_id, ctx["tenant_id"], time.time())
         if not row:
             raise ServiceError(409, "dataset_source_unavailable")
         require(ctx, "dataset_admin", row["company_id"])
@@ -96,11 +94,9 @@ class Datasets:
             if root in seen or len(seen) >= 100:
                 raise ServiceError(409, "dataset_conversation_invalid")
             seen.add(root)
-            previous = db.execute(
-                "SELECT request_pk,payload FROM requests WHERE tenant_id=%s "
-                "AND subject_id=%s AND request_id=%s",
-                (row["tenant_id"], row["subject_id"], payload["reply_to"]),
-            ).fetchone()
+            previous = queries.previous_request(
+                db, row["tenant_id"], row["subject_id"], payload["reply_to"]
+            )
             if not previous:
                 raise ServiceError(409, "dataset_conversation_missing")
             payload = json.loads(previous["payload"])
@@ -128,23 +124,13 @@ class Datasets:
         checked = {}
         for entry in entries:
             if entry["sample_id"] not in checked:
-                checked[entry["sample_id"]] = self.source(db, ctx, entry["sample_id"])[
-                    2
-                ]
+                checked[entry["sample_id"]] = self.source(db, ctx, entry["sample_id"])[2]
             if checked[entry["sample_id"]] != entry["source_revision"]:
                 raise ServiceError(409, "dataset_source_changed")
 
     def owned(self, db, ctx, table, identity):
         require(ctx, "dataset_admin")
-        key = {
-            "dataset_exports": "export_id",
-            "dataset_imports": "import_id",
-            "dataset_releases": "release_id",
-        }[table]
-        row = db.execute(
-            f"SELECT * FROM {table} WHERE {key}=%s AND tenant_id=%s AND subject_id=%s",
-            (identity, ctx["tenant_id"], ctx["subject_id"]),
-        ).fetchone()
+        row = queries.owned(db, identity, ctx["tenant_id"], ctx["subject_id"], table)
         if not row:
             raise ServiceError(404, "not_found")
         if "expires_at" in row.keys() and row["expires_at"] <= time.time():
@@ -156,27 +142,30 @@ class Datasets:
         export_id, entries, events = str(uuid4()), {}, []
         if self.registry:
             samples = self.registry.env(ctx, company_id)["datasets.sample"]
-            rows = [(r["id"],) for r in samples.pages(
-                [("review_state", "=", state), ("created_at", ">=", float(since)),
-                 ("created_at", "<=", float(until))], maximum=limit + 1, order="created_at")]
+            rows = [
+                (r["id"],)
+                for r in samples.pages(
+                    [
+                        ("review_state", "=", state),
+                        ("created_at", ">=", float(since)),
+                        ("created_at", "<=", float(until)),
+                    ],
+                    maximum=limit + 1,
+                    order="created_at",
+                )
+            ]
         with self.store.connect() as db:
             if not self.registry:
-                rows = db.execute(
-                "SELECT sample_id FROM training_samples WHERE tenant_id=%s AND "
-                "company_id=%s "
-                "AND review_state=%s AND expires_at>%s AND created_at>=%s AND "
-                "created_at<=%s "
-                "ORDER BY created_at,sample_id LIMIT %s",
-                (
-                    ctx["tenant_id"],
-                    company_id,
-                    state,
-                    time.time(),
-                    since,
-                    until,
-                    limit + 1,
-                ),
-            ).fetchall()
+                rows = queries.samples_for_export(
+                    db,
+                    tenant=ctx["tenant_id"],
+                    company=company_id,
+                    state=state,
+                    now=time.time(),
+                    since=since,
+                    until=until,
+                    limit=limit + 1,
+                )
             if len(rows) > limit:
                 raise ServiceError(422, "dataset_export_limit_narrow_dates")
             for item in rows:
@@ -196,9 +185,7 @@ class Datasets:
                         entry_id=identity,
                         purpose="router",
                         question=base["question"],
-                        predicted_label=content.get("routing", {}).get(
-                            "difficulty", ""
-                        ),
+                        predicted_label=content.get("routing", {}).get("difficulty", ""),
                         correct_label="",
                         review_state="pending",
                         note="",
@@ -223,16 +210,10 @@ class Datasets:
                             review_state="pending",
                             note="",
                         )
-                trace_rows = db.execute(
-                    "SELECT event_id,timestamp,span_id,parent_span_id,event,metadata "
-                    "FROM trace_events WHERE request_pk=%s ORDER BY seq LIMIT 201",
-                    (row["request_pk"],),
-                ).fetchall()
+                trace_rows = queries.trace(db, row["request_pk"])
                 if len(trace_rows) > 200:
                     raise ServiceError(422, "dataset_trace_limit")
-                events.extend(
-                    [[row["sample_id"], *event.values()] for event in trace_rows]
-                )
+                events.extend([[row["sample_id"], *event.values()] for event in trace_rows])
         if len(entries) > 2000 or len(events) > 10000:
             raise ServiceError(422, "dataset_export_limit")
         workbook = Workbook()
@@ -247,16 +228,12 @@ class Datasets:
                 if entry["purpose"] != name.lower():
                     continue
                 values = [entry.get(key, "") for key in columns]
-                sheet.append(
-                    [canonical(v) if isinstance(v, (dict, list)) else v for v in values]
-                )
+                sheet.append([canonical(v) if isinstance(v, (dict, list)) else v for v in values])
             sheet.freeze_panes = "A2"
             sheet.auto_filter.ref = sheet.dimensions
             for cells in sheet:
                 for cell in cells:
-                    cell.protection = Protection(
-                        locked=columns[cell.column - 1] not in EDITABLE
-                    )
+                    cell.protection = Protection(locked=columns[cell.column - 1] not in EDITABLE)
                     if cell.row == 1:
                         cell.font = Font(bold=True)
             sheet.protection.sheet = True
@@ -289,20 +266,13 @@ class Datasets:
             "Chỉ sửa các cột correct_*, review_state và note. Không thêm/xóa dòng.",
             "simple: CRUD, lọc, RAG rõ ràng. Qwen xử lý.",
             "hard: CRUD nhiều model; phân tích, so sánh, nhận xét, đánh giá.",
-            "very_hard: dự đoán; phân tích nhiều bên cần chia nhiệm vụ rồi tổng "
-            "hợp.",
-            "Nhãn dự đoán không phải nhãn đúng. Chọn approved khi đã duyệt; "
-            "rejected để loại.",
-            "Qwen: arguments dùng JSON; answer/ask cần nội dung; tool không điền "
-            "answer.",
-            "missing_trajectory không được duyệt cho Qwen. Không suy diễn tool "
-            "từ đáp án cuối.",
-            "group và split cố định theo hội thoại; test không dùng cho train "
-            "hoặc chọn cấu hình.",
-            "File duyệt hết hạn sau 24 giờ; nguồn hết hạn/thu hồi thì không nhập "
-            "hoặc tải được.",
-            "Import không thực thi tool, không train, không deploy và không sửa "
-            "audit gốc.",
+            "very_hard: dự đoán; phân tích nhiều bên cần chia nhiệm vụ rồi tổng hợp.",
+            "Nhãn dự đoán không phải nhãn đúng. Chọn approved khi đã duyệt; rejected để loại.",
+            "Qwen: arguments dùng JSON; answer/ask cần nội dung; tool không điền answer.",
+            "missing_trajectory không được duyệt cho Qwen. Không suy diễn tool từ đáp án cuối.",
+            "group và split cố định theo hội thoại; test không dùng cho train hoặc chọn cấu hình.",
+            "File duyệt hết hạn sau 24 giờ; nguồn hết hạn/thu hồi thì không nhập hoặc tải được.",
+            "Import không thực thi tool, không train, không deploy và không sửa audit gốc.",
         ]:
             guide.append([line])
 
@@ -310,9 +280,7 @@ class Datasets:
             for cells in sheet:
                 for cell in cells:
                     if isinstance(cell.value, str):
-                        if len(cell.value) > 32000 or ILLEGAL_CHARACTERS_RE.search(
-                            cell.value
-                        ):
+                        if len(cell.value) > 32000 or ILLEGAL_CHARACTERS_RE.search(cell.value):
                             raise ServiceError(422, "dataset_cell_not_representable")
                         cell.data_type = "s"
         output = io.BytesIO()
@@ -322,24 +290,18 @@ class Datasets:
         with self.store.connect() as db:
             if (
                 len(canonical(entries).encode()) > 10_000_000
-                or db.execute(
-                    "SELECT count(*) FROM dataset_exports WHERE tenant_id=%s "
-                    "AND subject_id=%s AND expires_at>%s",
-                    (ctx["tenant_id"], ctx["subject_id"], time.time()),
-                ).fetchone()[0]
+                or queries.export_count(db, ctx["tenant_id"], ctx["subject_id"], time.time())[0]
                 >= 20
             ):
                 raise ServiceError(429, "dataset_snapshot_capacity")
-            db.execute(
-                "INSERT INTO dataset_exports VALUES(%s,%s,%s,%s,%s,%s)",
-                (
-                    export_id,
-                    ctx["tenant_id"],
-                    ctx["subject_id"],
-                    time.time(),
-                    time.time() + 86400,
-                    canonical(entries),
-                ),
+            queries.create_export(
+                db,
+                export_id=export_id,
+                tenant=ctx["tenant_id"],
+                subject=ctx["subject_id"],
+                created=time.time(),
+                expires=time.time() + 86400,
+                entries=canonical(entries),
             )
             self.store.event(db, dict(ctx, stage="dataset_export"), "succeeded")
         return export_id, output.getvalue()
@@ -390,14 +352,10 @@ class Datasets:
         for name, columns in COLUMNS.items():
             sheet = workbook[name]
             if [c.value for c in sheet[1]] != columns:
-                errors.append(
-                    dict(sheet=name, row=1, column="*", code="invalid_columns")
-                )
+                errors.append(dict(sheet=name, row=1, column="*", code="invalid_columns"))
                 continue
             for number, cells in enumerate(sheet.iter_rows(min_row=2), 2):
-                values = [
-                    cell.value if cell.value is not None else "" for cell in cells
-                ]
+                values = [cell.value if cell.value is not None else "" for cell in cells]
                 entry = dict(zip(columns, values, strict=True))
                 identity = entry["entry_id"]
                 source = entries.get(identity) if isinstance(identity, str) else None
@@ -409,9 +367,7 @@ class Datasets:
                     for key in columns:
                         original = source.get(key, "")
                         original = (
-                            canonical(original)
-                            if isinstance(original, (list, dict))
-                            else original
+                            canonical(original) if isinstance(original, (list, dict)) else original
                         )
                         if key not in EDITABLE and entry[key] != original:
                             code, column = "immutable_cell_changed", key
@@ -445,9 +401,7 @@ class Datasets:
                                 if source["data_status"] != "complete":
                                     raise ValueError("missing_trajectory")
                                 action = entry["correct_action"]
-                                arguments = json.loads(
-                                    record["correct_arguments"] or "{}"
-                                )
+                                arguments = json.loads(record["correct_arguments"] or "{}")
                                 expected = dict(
                                     next_action=action,
                                     tool=entry["correct_tool"] or None,
@@ -478,49 +432,35 @@ class Datasets:
                     except (ValueError, TypeError, RecursionError, ValidationError):
                         code = code or "invalid_review_value"
                 if code:
-                    errors.append(
-                        dict(sheet=name, row=number, column=column, code=code)
-                    )
+                    errors.append(dict(sheet=name, row=number, column=column, code=code))
         workbook.close()
         if seen != set(entries):
-            errors.append(
-                dict(sheet="*", row=0, column="entry_id", code="missing_entries")
-            )
+            errors.append(dict(sheet="*", row=0, column="entry_id", code="missing_entries"))
         if errors:
             with self.store.connect() as db:
-                self.store.event(
-                    db, dict(ctx, stage="dataset_import_validate"), "rejected"
-                )
+                self.store.event(db, dict(ctx, stage="dataset_import_validate"), "rejected")
             return {"valid": False, "errors": errors[:100], "error_count": len(errors)}
         identity = str(uuid4())
         with self.store.connect() as db:
             if (
                 len(canonical(reviewed).encode()) > 10_000_000
-                or db.execute(
-                    "SELECT count(*) FROM dataset_imports WHERE tenant_id=%s "
-                    "AND subject_id=%s AND expires_at>%s",
-                    (ctx["tenant_id"], ctx["subject_id"], time.time()),
-                ).fetchone()[0]
+                or queries.import_count(db, ctx["tenant_id"], ctx["subject_id"], time.time())[0]
                 >= 20
             ):
                 raise ServiceError(429, "dataset_snapshot_capacity")
-            db.execute(
-                "INSERT INTO dataset_imports VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                (
-                    identity,
-                    export_id,
-                    ctx["tenant_id"],
-                    ctx["subject_id"],
-                    time.time(),
-                    min(snapshot["expires_at"], time.time() + 86400),
-                    "validated",
-                    hashlib.sha256(data).hexdigest(),
-                    canonical(reviewed),
-                ),
+            queries.create_import(
+                db,
+                identity=identity,
+                export_id=export_id,
+                tenant=ctx["tenant_id"],
+                subject=ctx["subject_id"],
+                created=time.time(),
+                expires=min(snapshot["expires_at"], time.time() + 86400),
+                state="validated",
+                digest=hashlib.sha256(data).hexdigest(),
+                reviewed=canonical(reviewed),
             )
-            self.store.event(
-                db, dict(ctx, stage="dataset_import_validate"), "succeeded"
-            )
+            self.store.event(db, dict(ctx, stage="dataset_import_validate"), "succeeded")
         return {
             "valid": True,
             "import_id": identity,
@@ -532,22 +472,17 @@ class Datasets:
 
     def commit(self, ctx, identity):
         with self.store.connect() as db:
-            db.execute("SELECT pg_advisory_xact_lock(19761201)")
+            queries.lock_dataset(db)
             row = self.owned(db, ctx, "dataset_imports", identity)
             self.check_sources(db, ctx, json.loads(row["content"]))
             if row["state"] != "committed":
-                db.execute(
-                    "UPDATE dataset_imports SET state='committed' WHERE import_id=%s",
-                    (identity,),
-                )
-                self.store.event(
-                    db, dict(ctx, stage="dataset_import_commit"), "succeeded"
-                )
+                queries.commit_import(db, identity)
+                self.store.event(db, dict(ctx, stage="dataset_import_commit"), "succeeded")
         return {"import_id": identity, "state": "committed"}
 
     def release(self, ctx, identity, purpose):
         with self.store.connect() as db:
-            db.execute("SELECT pg_advisory_xact_lock(19761201)")
+            queries.lock_dataset(db)
             row = self.owned(db, ctx, "dataset_imports", identity)
             if row["state"] != "committed":
                 raise ServiceError(409, "dataset_import_not_committed")
@@ -559,11 +494,7 @@ class Datasets:
             if not entries:
                 raise ServiceError(422, "dataset_no_approved_rows")
             self.check_sources(db, ctx, entries)
-            existing = db.execute(
-                "SELECT release_id FROM dataset_releases WHERE import_id=%s AND "
-                "purpose=%s",
-                (identity, purpose),
-            ).fetchone()
+            existing = queries.release_by_purpose(db, identity, purpose)
             if existing:
                 return {"release_id": existing[0], "purpose": purpose}
 
@@ -587,13 +518,7 @@ class Datasets:
                 if fingerprint in inputs and inputs[fingerprint] != entry["group"]:
                     raise ServiceError(422, "dataset_duplicate_input_groups")
                 inputs[fingerprint] = entry["group"]
-            if (
-                db.execute(
-                    "SELECT count(*) FROM dataset_releases WHERE tenant_id=%s",
-                    (ctx["tenant_id"],),
-                ).fetchone()[0]
-                >= 100
-            ):
+            if queries.release_count(db, ctx["tenant_id"])[0] >= 100:
                 raise ServiceError(429, "dataset_release_capacity")
             release_id = str(uuid4())
             content = dict(
@@ -603,17 +528,15 @@ class Datasets:
                 schema_version=1,
                 contract_sha256=serving_digest(self.store.settings),
             )
-            db.execute(
-                "INSERT INTO dataset_releases VALUES(%s,%s,%s,%s,%s,%s,%s)",
-                (
-                    release_id,
-                    identity,
-                    purpose,
-                    ctx["tenant_id"],
-                    ctx["subject_id"],
-                    time.time(),
-                    canonical(content),
-                ),
+            queries.create_release(
+                db,
+                release_id=release_id,
+                identity=identity,
+                purpose=purpose,
+                tenant=ctx["tenant_id"],
+                subject=ctx["subject_id"],
+                created=time.time(),
+                content=canonical(content),
             )
             self.store.event(db, dict(ctx, stage="dataset_release"), "succeeded")
         return {
@@ -633,9 +556,7 @@ class Datasets:
             records = [r for r in entries if r["split"] == split]
             if row["purpose"] == "router":
                 output = io.StringIO(newline="")
-                writer = csv.DictWriter(
-                    output, fieldnames=["question", "difficulty", "group"]
-                )
+                writer = csv.DictWriter(output, fieldnames=["question", "difficulty", "group"])
                 writer.writeheader()
                 for record in records:
                     writer.writerow(
@@ -664,9 +585,7 @@ class Datasets:
                     )
                     for r in records
                 ]
-                files[split + ".jsonl"] = "".join(
-                    canonical(r) + "\n" for r in converted
-                ).encode()
+                files[split + ".jsonl"] = "".join(canonical(r) + "\n" for r in converted).encode()
             hashes[split] = hashlib.sha256(
                 files[split + (".csv" if row["purpose"] == "router" else ".jsonl")]
             ).hexdigest()
@@ -700,25 +619,15 @@ class Datasets:
     def cleanup(self):
         with self.store.connect() as db:
             now = time.time()
-            db.execute("DELETE FROM training_samples WHERE expires_at<=%s", (now,))
-            db.execute("DELETE FROM dataset_exports WHERE expires_at<=%s", (now,))
-            db.execute("DELETE FROM dataset_imports WHERE expires_at<=%s", (now,))
-            rows = db.execute(
-                "SELECT release_id,content FROM dataset_releases"
-            ).fetchall()
+            queries.expire_samples(db, now)
+            queries.expire_exports(db, now)
+            queries.expire_imports(db, now)
+            rows = queries.releases(db)
             for row in rows:
                 for entry in json.loads(row["content"])["entries"]:
-                    source = db.execute(
-                        "SELECT 1 FROM training_samples WHERE sample_id=%s "
-                        "AND expires_at>%s "
-                        "AND review_state!='rejected'",
-                        (entry["sample_id"], now),
-                    ).fetchone()
+                    source = queries.approved_sample(db, entry["sample_id"], now)
                     if not source:
-                        db.execute(
-                            "DELETE FROM dataset_releases WHERE release_id=%s",
-                            (row["release_id"],),
-                        )
+                        queries.delete_release(db, row["release_id"])
                         break
 
 

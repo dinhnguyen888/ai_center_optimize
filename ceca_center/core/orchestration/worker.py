@@ -70,11 +70,8 @@ class Worker:
                     check_resources(self.store.settings)
                     for tick in self.background:
                         tick()
-                with self.store.connect() as db:
-                    if not db.execute(
-                        "SELECT 1 FROM requests WHERE state='queued' LIMIT 1"
-                    ).fetchone():
-                        continue
+                if not self.store.has_queued_requests():
+                    continue
                 self.audit.guard()
                 pressure = check_resources(self.store.settings)
                 job = self.store.claim()

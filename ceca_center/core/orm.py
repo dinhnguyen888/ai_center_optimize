@@ -4,6 +4,12 @@ import re
 from dataclasses import dataclass, field as attribute
 from uuid import uuid4
 
+from functools import lru_cache
+
+import sqlalchemy as sa
+from sqlalchemy.orm import registry
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.exc import IntegrityError
 from psycopg import sql
 from psycopg.errors import ForeignKeyViolation
 
@@ -93,6 +99,8 @@ class Model:
             if any(isinstance(ops, str) or set(ops) - OPS for ops in rules.values()):
                 raise ValueError(f"Invalid operations for {name}")
         fields = {k: v for k, v in cls.declarations().items() if isinstance(v, Field)}
+        if not fields or SYSTEM.intersection(fields) or (cls._grant_roles and "grant_roles" in fields):
+            raise ValueError(f"Invalid fields for {name}")
         if not isinstance(cls._rules, tuple):
             raise ValueError(f"Expected tuple of rules for {name}")
         for rule in cls._rules:
@@ -106,20 +114,14 @@ class Model:
                 Records(None, cls, table, fields)._rule_domain(rule)
             except ServiceError as exc:
                 raise ValueError(f"Invalid rule domain for {name}") from exc
-        if not fields or SYSTEM.intersection(fields):
-            raise ValueError(f"Invalid fields for {name}")
         for code, (keys, predicate) in cls._constraints.items():
             if (cls._view or not re.fullmatch("[a-z][a-z0-9_]{0,62}", code)
                     or not isinstance(keys, tuple) or not keys or not set(keys) <= fields.keys()
                     or len(set(keys)) != len(keys) or not callable(predicate)):
                 raise ValueError(f"Invalid constraint for {name}: {code}")
-        columns = []
         for key, field in fields.items():
             if not re.fullmatch("[a-z][a-z0-9_]{0,62}", key) or field.kind not in TYPES:
                 raise ValueError(key)
-            columns.append(sql.SQL("{} {} {}").format(
-                sql.Identifier(key), sql.SQL(TYPES[field.kind]),
-                sql.SQL("NOT NULL" if field.required else "")))
         with store.connect() as db:
             if cls._view:
                 if not cls._mutable_view and any(set(ops) - {"read"} for ops in cls._acl.values()):
@@ -127,12 +129,10 @@ class Model:
                 db.execute(sql.SQL("CREATE OR REPLACE VIEW {} AS ").format(sql.Identifier(table))
                            + sql.SQL(cls._view))
                 return table, fields
-            db.execute(sql.SQL("""CREATE TABLE IF NOT EXISTS {} (
-                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
-                owner_id TEXT NOT NULL, {})""").format(
-                sql.Identifier(table), sql.SQL(", ").join(columns)))
-            db.execute(sql.SQL("CREATE INDEX IF NOT EXISTS {} ON {} (tenant_id,workspace_id,owner_id)")
-                       .format(sql.Identifier("scope_" + table[6:]), sql.Identifier(table)))
+            mapped = Records(None, cls, table, fields).table
+            db.connection.execute(sa.schema.CreateTable(mapped, if_not_exists=True))
+            index = next(iter(mapped.indexes))
+            db.connection.execute(sa.schema.CreateIndex(index, if_not_exists=True))
         return table, fields
 
 
@@ -161,6 +161,25 @@ class Environment:
         return Records(self, *self.registry.models[name])
 
 
+@lru_cache(maxsize=512)
+def mapped_model(name, signature, grants):
+    """Cache mapping metadata only. Extensions generate a new field signature."""
+    mapper = registry()
+    types = {str: sa.Text, int: sa.BigInteger, bool: sa.Boolean, float: sa.Double}
+    columns = [sa.Column("id", sa.Text, primary_key=True)]
+    columns.extend(sa.Column(key, sa.Text, nullable=False)
+                   for key in ("tenant_id", "workspace_id", "owner_id"))
+    columns.extend(sa.Column(key, types[kind], nullable=not required)
+                   for key, kind, required in signature)
+    if grants:
+        columns.append(sa.Column("grant_roles", ARRAY(sa.Text)))
+    table = sa.Table(name, mapper.metadata, *columns)
+    sa.Index("scope_" + name[6:], table.c.tenant_id, table.c.workspace_id, table.c.owner_id)
+    entity = type(name, (), {})
+    mapper.map_imperatively(entity, table)
+    return entity
+
+
 class Records(Relations):
     @property
     def methods(self):
@@ -169,7 +188,9 @@ class Records(Relations):
     def __init__(self, env, model, table, fields):
         self.env, self.model = env, model
         self.table_name = table
-        self.table, self.fields = sql.Identifier(table), fields
+        self.fields = fields
+        self.entity = mapped_model(table, tuple((k, f.kind, f.required) for k, f in fields.items()), model._grant_roles)
+        self.table = self.entity.__table__
 
     def _access(self, operation):
         self.env.store.track_cache(self.env._cache)
@@ -220,28 +241,31 @@ class Records(Relations):
 
     def _rules_sql(self, operation):
         if not self.model._rules:
-            return [], []
+            return []
         roles = set(self.env.current()["role_ids"])
         mandatory, alternatives = [], []
         for rule in self.model._rules:
             if operation not in rule.operations or (rule.roles and roles.isdisjoint(rule.roles)):
                 continue
-            clauses, args = self._rule_domain(rule)
-            (alternatives if rule.roles else mandatory).append((clauses[0], args))
+            (alternatives if rule.roles else mandatory).extend(self._rule_domain(rule))
         if alternatives:
-            mandatory.append((sql.SQL("({})").format(sql.SQL(" OR ").join(c for c, _ in alternatives)),
-                              [p for _, args in alternatives for p in args]))
-        return [c for c, _ in mandatory], [p for _, args in mandatory for p in args]
+            mandatory.append(sa.or_(*alternatives))
+        return mandatory
+
+    def _exists(self, db, scope, clauses=(), *, lock=False):
+        stmt = sa.select(self.entity.id).where(self._where(scope), *clauses)
+        if lock:
+            stmt = stmt.with_for_update()
+        with db.session() as session:
+            return session.scalar(stmt) is not None
 
     def _check_rules(self, db, operation, record_id, *, after=False):
-        clauses, args = self._rules_sql(operation)
+        clauses = self._rules_sql(operation)
         if not clauses:
             return
         scope, _ = self._access(operation)
         scope["id"] = record_id
-        query = sql.SQL("SELECT 1 FROM {} WHERE {} FOR UPDATE").format(
-            self.table, sql.SQL(" AND ").join([self._where(scope), *clauses]))
-        if not db.execute(query, (*scope.values(), *args)).fetchone():
+        if not self._exists(db, scope, clauses, lock=True):
             if after:
                 raise ServiceError(403, "record_rule")
             raise ServiceError(404, "not_found")
@@ -260,11 +284,8 @@ class Records(Relations):
             ):
                 raise ServiceError(422, "invalid_field")
 
-    @staticmethod
-    def _where(filters):
-        return sql.SQL(" AND ").join(
-            sql.SQL("{} IS NOT DISTINCT FROM %s").format(sql.Identifier(k)) for k in filters
-        )
+    def _where(self, filters):
+        return sa.and_(*(self.table.c[k].is_not_distinct_from(v) for k,v in filters.items()))
 
     def create(self, values):
         scope, allowed = self._access("create")
@@ -297,14 +318,13 @@ class Records(Relations):
             raise ServiceError(403, "forbidden")
         return self._insert(scope, allowed, values, own_transaction=False)
 
-    def _persist(self, db, query, params, changed=None):
+    def _persist(self, db, query, changed=None):
         checks = [(code, keys, check) for code, (keys, check) in self.model._constraints.items()
                   if changed is None or any(key in changed for key in keys)]
-        if not checks:
-            return db.execute(query, params).rowcount
         columns = sorted({key for _, keys, _ in checks for key in keys})
-        query += sql.SQL(" RETURNING ") + sql.SQL(",").join(map(sql.Identifier, columns))
-        row = db.execute(query, params).fetchone()
+        query = query.returning(self.table.c.id, *(self.table.c[k] for k in columns))
+        with db.session() as session:
+            row = session.execute(query.execution_options(synchronize_session=False)).mappings().first()
         if row is None:
             return 0
         for code, keys, check in checks:
@@ -315,20 +335,18 @@ class Records(Relations):
     def _insert(self, scope, allowed, values, *, own_transaction=True):
         self._validate(values, allowed, True)
         row = dict(scope, id=str(uuid4()), **values)
-        query = sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
-            self.table, sql.SQL(",").join(map(sql.Identifier, row)),
-            sql.SQL(",").join(sql.Placeholder() for _ in row))
+        query = sa.insert(self.entity).values(row)
         if not own_transaction:
             db = self.env.store._local.db
             if db is None:
                 raise RuntimeError("create_in requires an active store transaction")
             self._check_links(values)
-            self._persist(db, query, tuple(row.values()))
+            self._persist(db, query)
             self._check_rules(db, "create", row["id"], after=True)
         else:
             with self.env.store.atomic() as db:
                 self._check_links(values)
-                self._persist(db, query, tuple(row.values()))
+                self._persist(db, query)
                 self._check_rules(db, "create", row["id"], after=True)
         self.env.invalidate_all()
         return row["id"]
@@ -348,22 +366,20 @@ class Records(Relations):
         if isinstance(domain, _Branch):
             if not isinstance(domain.key, Domain):
                 raise ServiceError(422, "invalid_domain")
-            left, values = self._domain(domain.key, allowed, budget)
+            left = self._domain(domain.key, allowed, budget)
             if domain.operator == "NOT":
-                return [sql.SQL("(NOT {})").format(left[0])], values
+                return [sa.not_(left[0])]
             if not isinstance(domain.value, Domain) or domain.operator not in ("AND", "OR"):
                 raise ServiceError(422, "invalid_domain")
-            right, params = self._domain(domain.value, allowed, budget)
-            return [sql.SQL("({} {} {})").format(left[0], sql.SQL(domain.operator), right[0])], values + params
+            right = self._domain(domain.value, allowed, budget)
+            return [(sa.and_ if domain.operator == "AND" else sa.or_)(left[0], right[0])]
         if isinstance(domain, Domain):
             domain = [(domain.key, domain.operator, domain.value)]
         if isinstance(domain, dict):
             domain = [(k, "=", v) for k, v in domain.items()]
         if not isinstance(domain, (list, tuple)) or len(domain) > 50:
             raise ServiceError(422, "invalid_domain")
-        clauses, params = [], []
-        operators = {"=": "IS NOT DISTINCT FROM", "!=": "IS DISTINCT FROM",
-                     ">": ">", ">=": ">=", "<": "<", "<=": "<=", "ilike": "ILIKE"}
+        clauses = []
         for term in domain:
             if not isinstance(term, (tuple, list)) or len(term) != 3:
                 raise ServiceError(422, "invalid_domain")
@@ -371,14 +387,16 @@ class Records(Relations):
             if not isinstance(key, str) or key not in allowed | {"id"}:
                 raise ServiceError(403, "field_forbidden")
             kind = str if key == "id" else self.fields[key].kind
+            column = self.table.c[key]
+            operators = {"=": column.is_not_distinct_from, "!=": column.is_distinct_from,
+                         ">": column.__gt__, ">=": column.__ge__, "<": column.__lt__,
+                         "<=": column.__le__, "ilike": column.ilike}
             if op == "in" and isinstance(value, (list, tuple)) and len(value) <= 100:
                 values = list(value)
-                clause = sql.SQL("{} = ANY(%s)").format(sql.Identifier(key))
-                params.append(values)
+                predicate = column.in_
             elif isinstance(op, str) and op in operators and (op != "ilike" or kind is str):
                 values = [value]
-                clause = sql.SQL("{} {} %s").format(sql.Identifier(key), sql.SQL(operators[op]))
-                params.append(value)
+                predicate = operators[op]
             else:
                 raise ServiceError(422, "invalid_domain")
             if any(type(v) is not kind and not (v is None and op in ("=", "!=")) for v in values):
@@ -387,8 +405,8 @@ class Records(Relations):
                 for target_id in values:
                     if target_id is not None:
                         self.env[self.fields[key].target]._check_visible(target_id)
-            clauses.append(clause)
-        return clauses, params
+            clauses.append(predicate(values if op == "in" else value))
+        return clauses
 
     def pages(self, filters=None, *, maximum=None, order="id"):
         offset = 0
@@ -408,19 +426,17 @@ class Records(Relations):
         if (type(limit) is not int or not 1 <= limit <= 100 or order not in allowed | {"id"}
                 or type(offset) is not int or offset < 0):
             raise ServiceError(422, "invalid_search")
-        clauses, params = self._domain([] if filters is None else filters, allowed)
-        rules, args = self._rules_sql("read")
-        clauses.extend(rules)
-        params.extend(args)
+        clauses = self._domain([] if filters is None else filters, allowed)
+        clauses.extend(self._rules_sql("read"))
         if self.model._grant_roles:
-            clauses.append(sql.SQL("grant_roles && %s::text[]"))
-            params.append(list(self.env.current()["role_ids"]))
-        where = sql.SQL(" AND ").join([self._where(scope), *clauses])
-        query = sql.SQL("SELECT {} FROM {} WHERE {} ORDER BY {} {}, id LIMIT %s OFFSET %s").format(
-            sql.SQL(",").join(map(sql.Identifier, ["id", *sorted(allowed)])),
-            self.table, where, sql.Identifier(order), sql.SQL("DESC" if descending else "ASC"))
-        with self.env.store.connect() as db:
-            rows = [dict(row) for row in db.execute(query, (*scope.values(), *params, limit, offset))]
+            clauses.append(self.table.c.grant_roles.overlap(list(self.env.current()["role_ids"])))
+        sort = self.table.c[order]
+        query = (sa.select(self.entity.id, *(self.table.c[k] for k in sorted(allowed)))
+                 .where(self._where(scope), *clauses)
+                 .order_by(sort.desc() if descending else sort.asc(), self.entity.id)
+                 .limit(limit).offset(offset))
+        with self.env.store.connect() as db, db.session() as session:
+            rows = [dict(row) for row in session.execute(query).mappings()]
         for row in rows:
             for key in allowed:
                 field = self.fields[key]
@@ -443,11 +459,8 @@ class Records(Relations):
     def _check_visible(self, record_id):
         scope, _ = self._access("read")
         scope["id"] = record_id
-        rules, args = self._rules_sql("read")
-        where = sql.SQL(" AND ").join([self._where(scope), *rules])
         with self.env.store.connect() as db:
-            if not db.execute(sql.SQL("SELECT 1 FROM {} WHERE {}").format(
-                    self.table, where), (*scope.values(), *args)).fetchone():
+            if not self._exists(db, scope, self._rules_sql("read")):
                 raise ServiceError(404, "not_found")
 
     def read(self, record_id):
@@ -462,8 +475,10 @@ class Records(Relations):
     def unlink(self, record_id):
         try:
             return self._change(record_id, "unlink", {})
-        except ForeignKeyViolation:
-            raise ServiceError(409, "record_in_use") from None
+        except IntegrityError as exc:
+            if isinstance(exc.orig, ForeignKeyViolation):
+                raise ServiceError(409, "record_in_use") from None
+            raise
 
     def _change(self, record_id, operation, values):
         scope, allowed = self._access(operation)
@@ -474,18 +489,15 @@ class Records(Relations):
         if operation == "write":
             if not values:
                 raise ServiceError(422, "empty_update")
-            assignments = sql.SQL(",").join(
-                sql.SQL("{}=%s").format(sql.Identifier(k)) for k in values)
-            query = sql.SQL("UPDATE {} SET {} WHERE {}").format(
-                self.table, assignments, self._where(scope))
+            query = sa.update(self.entity).where(self._where(scope)).values(values)
         else:
-            query = sql.SQL("DELETE FROM {} WHERE {}").format(self.table, self._where(scope))
+            query = sa.delete(self.entity).where(self._where(scope))
         with self.env.store.atomic() as db:
             self._check_rules(db, operation, record_id)
             self._check_links(values)
             if operation == "unlink" and hasattr(self.model, "_before_unlink"):
                 self.model._before_unlink(self.env, db, record_id)
-            if not self._persist(db, query, (*values.values(), *scope.values()), values):
+            if not self._persist(db, query, values):
                 raise ServiceError(404, "not_found")
             if operation == "write":
                 self._check_rules(db, operation, record_id, after=True)

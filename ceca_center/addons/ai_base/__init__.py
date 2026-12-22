@@ -1,4 +1,4 @@
-import os
+from ceca_center.config import option
 from dataclasses import replace
 from .capabilities import Catalog
 from .provider import Provider
@@ -38,13 +38,13 @@ def configure_workspace(registry, name, settings, *, token_field="max_tokens", l
 
 def register_provider(app, registry, name, url, *, token_field="max_tokens", local=False):
     prefix = "AI_" + name.upper() + "_"
-    settings = replace(app.state.settings, provider_url=os.getenv(prefix + "URL", url),
-                       provider_model=os.getenv(prefix + "MODEL", ""),
-                       provider_api_key=os.getenv(prefix + "API_KEY", ""))
+    settings = replace(app.state.settings, provider_url=option(prefix + "URL", url),
+                       provider_model=option(prefix + "MODEL", ""),
+                       provider_api_key=option(prefix + "API_KEY", ""))
     select = configure_workspace(registry, name, settings, token_field=token_field, local=local)
 
     def ready():
-        if settings.provider_url and os.getenv("CECA_MASTER_KEY_FILE") and not settings.provider_api_key:
+        if settings.provider_url and option("CECA_MASTER_KEY_FILE") and not settings.provider_api_key:
             registry.secrets.cipher()
             return "workspace_credentials"
         if not (settings.provider_url and settings.provider_model and (local or settings.provider_api_key)):
@@ -61,10 +61,12 @@ def register_provider(app, registry, name, url, *, token_field="max_tokens", loc
 
 def provider_settings(settings, addon):
     prefix = f"AI_{addon.upper()}_PROVIDER_"
-    url = os.getenv(prefix + "URL", settings.provider_url)
+    # Never forward documents to a chat provider just because embeddings are enabled.
+    fallback = "http://127.0.0.1:11434/v1" if addon == "embedding" else settings.provider_url
+    url = option(prefix + "URL", fallback)
     return replace(settings, provider_url=url,
-                   provider_model=os.getenv(prefix + "MODEL", settings.provider_model),
-                   provider_api_key=os.getenv(prefix + "API_KEY",
+                   provider_model=option(prefix + "MODEL", settings.provider_model),
+                   provider_api_key=option(prefix + "API_KEY",
                                               settings.provider_api_key if url == settings.provider_url else ""))
 
 

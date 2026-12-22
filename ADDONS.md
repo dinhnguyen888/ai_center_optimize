@@ -10,6 +10,51 @@ Khi tạo model, phân quyền, agent, tool hoặc workflow, đọc [ORM, securi
 
 Áp dụng cho `AI_PROFILE=generic`. Mỗi bản cài chạy một tiến trình API, một worker nền trong tiến trình và một database PostgreSQL riêng. Các tenant của cùng bản cài dùng chung danh sách addon. Muốn hai khách chạy code khác nhau, tách hai bản cài và hai kho dữ liệu. Chỉ chạy addon Python đã được rà soát vì chúng có toàn quyền của tiến trình.
 
+## Chuẩn thư mục và SQL
+
+Xem [P5](P5.md) để cấu hình dịch vụ qua `ceca.conf`. File `__settings__.py` khai báo kiểu và giới hạn cho lập trình viên tạo addon. Người triển khai không cần sửa file này. Model tiếp tục dùng `ceca_center.orm` với SQLAlchemy 2.0 bên dưới.
+
+CECA chạy trong một ứng dụng Python. Core nạp addon, tạo môi trường theo từng yêu cầu và quản lý giao dịch PostgreSQL. Addon dùng chung nằm trong `ceca_center/addons/`. Mỗi đặc thù doanh nghiệp nằm trong `custom_addons/` và khai báo phụ thuộc trực tiếp ở manifest.
+
+Chạy `ceca scaffold school` để tạo ba file đầu. Chỉ thêm phần còn lại khi có chức năng tương ứng.
+
+```text
+custom_addons/school/
+    __manifest__.py     tên, phiên bản, depends
+    __init__.py         đăng ký model, dịch vụ và giao diện
+    models.py           model ORM, ACL, quy tắc bản ghi
+    schemas.py          dữ liệu đầu vào và đầu ra
+    service.py          nghiệp vụ dùng chung cho API, CLI, TUI và agent
+    routes.py           chuyển HTTP thành lời gọi nghiệp vụ
+    tui.py              menu và thao tác terminal
+    __settings__.py     khai báo cấu hình riêng của addon
+    persistence.py      truy vấn PostgreSQL đặc thù
+    migrations/         thay đổi dữ liệu và schema theo phiên bản
+```
+
+Khi số truy vấn tăng, thay `persistence.py` bằng một package chia theo nghiệp vụ như [knowledge](ceca_center/addons/knowledge/persistence/). Tránh tạo cả hai cùng tên. Các addon nhỏ hiện có có thể giữ khai báo Python trong file đăng ký. Khi mở rộng, tách phần có trách nhiệm riêng.
+
+| Nhu cầu | Điểm đặt code |
+|---|---|
+| CRUD thông thường | Khai báo qua `ceca_center.orm`, gọi `registry.env(ctx, workspace)[model]` để giữ quyền theo request. |
+| Hiển thị dữ liệu bảng cũ | Dùng `_view` trong `models.py` hoặc `models/`. Xem [knowledge.document](ceca_center/addons/knowledge/models.py) để kết hợp tenant, workspace và grant. |
+| Khóa hàng, chống ghi trùng, tìm kiếm toàn văn, báo cáo tổng hợp | Viết hàm có tên nghiệp vụ trong persistence của addon sở hữu dữ liệu. Truyền tham số riêng cho driver. Kiểm tra vai trò và phạm vi dữ liệu vì SQL trực tiếp không tự áp dụng ACL ORM. |
+| Khởi tạo bảng hoặc thay đổi cấu trúc | Dùng `schema.py`, persistence hoặc migration theo phiên bản. Tách schema dữ liệu khỏi `schemas.py` của Pydantic. |
+| Hàng đợi, audit, phiên đăng nhập, vòng đời addon | Dùng Store, Identity, lifecycle và các API core hiện có. Không đưa bảng nghiệp vụ của addon vào core. |
+
+Ví dụ nạp tài liệu đi từ [routes.py](ceca_center/addons/knowledge/routes.py) qua [service.py](ceca_center/addons/knowledge/service.py). Hàm `enqueue` mở `store.atomic()`. Queue giữ upload và ghi audit, sau đó addon lưu nguồn với cùng kết nối. Lỗi ở bước cuối phải rollback cả ba. Phần gọi mạng và đọc ghi file nằm ngoài giao dịch này. Chat lấy thông tin nguồn qua model tài liệu có kiểm tra quyền. Không đọc trực tiếp bảng của addon khác từ route hoặc agent.
+
+### Kiểm tra trước khi bàn giao
+
+```sh
+python -m ceca_center.core.architecture
+python -m unittest discover -s tests -p 'test_sql_boundaries.py'
+# Linux, AI_TEST_DATABASE_URL trỏ tới PostgreSQL thử nghiệm riêng
+python -m unittest discover -s tests -p 'test_knowledge_scope.py'
+```
+
+Bộ kiểm tra AST báo file và dòng khi phát hiện import sai phụ thuộc, lời gọi execute hoặc chuỗi SQL thông dụng sai chỗ. Nó không thể chứng minh quyền truy cập hay phát hiện mọi đoạn SQL ghép động. Test tích hợp tự tạo schema riêng và bỏ qua khi thiếu biến môi trường. Luôn kiểm tra cả người dùng khác, workspace khác và thu hồi quyền.
+
 ## Bản đồ mã nguồn
 
 | Cần thay đổi | Điểm bắt đầu |
@@ -17,12 +62,12 @@ Khi tạo model, phân quyền, agent, tool hoặc workflow, đọc [ORM, securi
 | Nghiệp vụ khách hàng | `custom_addons/<tên>/`, lấy `education` làm mẫu |
 | Chức năng dùng chung | `ceca_center/addons/` |
 | Đọc cấu hình và chọn profile | `ceca_center/settings.py`, `main.py` |
-| Nạp addon và quản lý tài nguyên | `ceca_center/modules.py`, `core/app.py` |
+| Nạp addon và quản lý tài nguyên | `modules.py`, `core/lifecycle.py`, `core/app.py` |
 | Xác thực, quyền, giới hạn | `runtime/boundary.py`, `routes/dependencies.py`, `auth.py` |
 | Gọi model, kiểm tra trích dẫn, lưu lượt chat | `addons/chat/graph.py`, `addons/ai_base/provider.py`, `addons/chat/conversations.py` |
 | PostgreSQL, hàng đợi và audit | `models/store.py`, `models/migrations.py`, `core/orchestration/` |
 | Quan hệ, recordset, domain và computed | `core/orm.py`, `core/relations.py`, `custom_addons/study/` ở gốc repo |
-| Cấu hình workspace và provider | `core/parameters.py`, `runtime.env.example` |
+| Cấu hình workspace và provider | `core/parameters.py`, `ceca.conf.example` |
 
 Các đường dẫn con trong bảng tính từ `ceca_center/`. CECA chỉ chạy profile `generic`. Đặt nghiệp vụ khách hàng trong `custom_addons/`.
 
@@ -31,7 +76,7 @@ Các đường dẫn con trong bảng tính từ `ceca_center/`. CECA chỉ ch�
 | Chức năng | Mã nguồn và phụ thuộc |
 |---|---|
 | Hàng đợi, audit và luồng sự kiện | `core/orchestration/` chạy handler do addon đăng ký. Core không import addon cụ thể. |
-| Tài liệu, upload, embedding, tìm kiếm và Qdrant | `addons/knowledge/` và `addons/knowledge/rag/`. Chat và datasets khai báo phụ thuộc knowledge. |
+| Tài liệu, upload, embedding, tìm kiếm và Qdrant | `addons/knowledge/` quản lý tài liệu và quyền. `addons/embedding/` tạo vector. `addons/vector_qdrant/` quản lý collection và truy vấn. Chat và datasets khai báo phụ thuộc knowledge. |
 | Duyệt Excel, kiểm tra quyết định và phát hành dataset | `addons/datasets/routes.py`, `review.py`, `decision.py`, `tool_schemas.py` và `templates/`. Hàm cleanup dọn cả mẫu hết hạn. |
 | Che khóa, mật khẩu và email | `core/redaction.py` dùng chung cho feedback và datasets. Feedback hoạt động độc lập với datasets. |
 | Gọi model | `addons/ai_base/` và `addons/provider_*/`. Cấu hình Ollama qua provider_ollama và AI_OLLAMA_URL. |
@@ -40,7 +85,7 @@ Các đường dẫn con trong bảng tính từ `ceca_center/`. CECA chỉ ch�
 
 - Cập nhật script nhập Markdown sang `python -m ceca_center.addons.knowledge.import_knowledge`. Các tham số giữ nguyên.
 - Đã bỏ adapter suy luận Qwen cũ. Chọn provider và model theo [AI Framework](AI_FRAMEWORK.md). Không dùng AI_MODEL_DIGEST, AI_PROMPT_BUDGET hay AI_ROUTER_MODEL để cấu hình provider.
-- AI_PROMPTS_DIR vẫn có thể chỉ tới thư mục chứa common.txt và qwen.txt. Mặc định dùng templates của datasets. Bản phát hành mới tính contract_sha256 từ hai mẫu và mã schema quyết định, công cụ. Giá trị này khác phiên bản trước. Bản đã lưu giữ nguyên mã băm cũ.
+- AI_PROMPTS_DIR vẫn có thể chỉ tới thư mục chứa common.txt và qwen.txt. Mặc định dùng templates của datasets. Contract hash bảo vệ prompt, schema quyết định và công cụ trong các bản xuất review.
 - Không cần di chuyển bảng. Không bật datasets chỉ để dùng feedback. Kiểm tra độc lập bằng `python -m unittest discover -s tests -p test_addon_boundaries.py`.
 
 ## Đối chiếu mã nguồn Odoo 19
@@ -198,7 +243,7 @@ Theo ý tưởng savepoint trong [sql_db.py](https://github.com/odoo/odoo/blob/1
 
 ## Cài mới trên VPS
 
-Theo [README](README.md#deployment-and-checks) để tạo .env và runtime.env. Giữ quyền file 0600. Điền tên miền, allowed hosts, provider URL và model, chọn AI_ADDONS. Compose cấp mật khẩu cho db và API. Database không mở cổng ra host. Nếu chạy Python trực tiếp, đặt AI_DATABASE_URL và dùng tài khoản riêng có quyền tạo bảng.
+Theo [README](README.md#deployment-and-checks) để tạo .env và ceca.conf. Giữ quyền file 0600. Điền tên miền, allowed hosts, provider URL và model, chọn AI_ADDONS. Compose cấp mật khẩu cho db và API. Database không mở cổng ra host. Nếu chạy Python trực tiếp, đặt AI_DATABASE_URL và dùng tài khoản riêng có quyền tạo bảng.
 
 ```bash
 docker compose config --quiet
@@ -238,7 +283,7 @@ Các kiểu gồm `str`, `int`, `bool`, `path`. Path có `relative=True` đượ
 addon; datasets dùng cách này cho templates trong wheel. `url='origin'` yêu cầu HTTPS
 hoặc loopback HTTP, `url='service'` cho phép HTTP nội bộ. Cả hai cấm userinfo, query và
 fragment. `paired` là danh sách cặp tên trường phải cùng được đặt hoặc cùng để trống;
-knowledge dùng cho Qdrant và embedding model. Tên trường phải duy nhất trên toàn bản
+P5 kiểm tra cấu hình Qdrant và embedding trong `ceca_center/config.py`. Tên trường phải duy nhất trên toàn bản
 cài, không được đè core; addon mới nên dùng tiền tố tên addon. Metadata dataclass ghi
 addon sở hữu mỗi trường.
 
@@ -249,7 +294,7 @@ Giữ nguyên `Settings(...)`, `dataclasses.replace`, các giá trị mặc đ�
 addon chưa bật; AI_ADDONS vẫn chỉ quyết định nạp mã và schema. Thêm hoặc sửa khai báo
 cần khởi động lại. Không ghi giá trị secret thật trong khai báo.
 
-Quyền sở hữu: ai_base giữ provider chung; knowledge giữ upload, retrieval và embedding;
+Quyền sở hữu: ai_base giữ provider chung; knowledge giữ upload và retrieval, embedding giữ model và số chiều, vector_qdrant giữ kết nối Qdrant,
 chat giữ hạn hội thoại và rate limit; feedback giữ consent collection và retention;
 datasets giữ đường dẫn templates. Các trường tương thích `max_pages` và `regex_rules`
 vẫn được chấp nhận, không khôi phục xử lý PDF hay công cụ regex cũ.
@@ -262,9 +307,9 @@ về manifest literal. Cơ chế ghép dataclass là hợp đồng riêng của 
 
 Store chỉ giữ kết nối, giao dịch, queue, receipt và audit. Knowledge sở hữu bảng uploads,
 request_sources và knowledge_provenance; khởi động core rỗng không tạo các bảng này.
-`knowledge.repository.KnowledgeRepository.enqueue` gộp admission, reservation, audit
+`knowledge.service.enqueue` gộp admission, reservation, audit
 và provenance trong `store.atomic()`. Dùng lại bảng cũ, không sao chép hoặc đổi tên dữ liệu.
-Knowledge tăng lên 1.3; register xử lý cả cài trắng lẫn bảng đã tồn tại.
+Ở P4, Knowledge tăng lên 1.3; register xử lý cả cài trắng lẫn bảng đã tồn tại.
 
 `registry.job(..., admit=callback, receipt_fields=(...))` cho addon kiểm tra và giữ tài
 nguyên trong giao dịch queue. Callback đồng bộ nhận `(db, ctx, payload)`, chỉ dùng `db`
@@ -273,7 +318,7 @@ và quota, trước INSERT queue; replay không chạy hook lần hai. `receipt_
 metadata cần thiết sau finish/recover, không khai báo prompt hoặc credential. Ingest giữ
 upload_id để cleanup sau restart. Worker, queue và Store không biết schema upload.
 
-`Uploads.reserve` là repository SQL chuyên biệt vì cần `FOR UPDATE` trên bảng cũ:
+`Uploads.reserve` gọi `persistence/uploads.py` để dùng `FOR UPDATE` trên bảng cũ:
 kiểm role document_admin, workspace, tenant, chủ sở hữu, trạng thái và hạn dùng trước
 khi đổi validated → reserved. ORM hiện vẫn đọc knowledge.document theo grant; không
 đổi view này thành bảng song song hoặc dùng SQL để bỏ qua chính sách bản ghi.

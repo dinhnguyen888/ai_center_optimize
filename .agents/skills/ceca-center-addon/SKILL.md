@@ -5,6 +5,25 @@ description: Phát triển và kiểm thử CECA Center, gồm CLI ceca, TUI Tex
 
 # Phát triển CECA Center
 
+## P5 · Cấu hình, ORM và RAG
+
+Đọc [bàn giao](../../../HANDOFF.md) và [hướng dẫn P5](../../../P5.md) trước khi làm tiếp. Nếu người dùng chỉ muốn tài liệu, giữ nguyên tiến trình, database và môi trường, không tự chạy kiểm thử.
+
+- Thay giá trị triển khai ở `ceca.conf` hoặc đường dẫn do `CECA_CONFIG` chọn. Biến môi trường được ưu tiên. Giữ `ceca.conf.example` sạch, không ghi đè file riêng. Khi thêm tùy chọn, khai báo kiểu và kiểm tra trong addon, cập nhật mẫu và tài liệu.
+- Dùng `ceca_center.orm` qua env. SQLAlchemy 2.0 chia sẻ kết nối với psycopg trong Store. Không tạo engine hay commit riêng trong addon. Giữ migration theo phiên bản của CECA. Chưa có Alembic.
+- Phụ thuộc trực tiếp vào addon cung cấp dịch vụ. Dùng `embedding.encode` và `vector_qdrant.collection` cho nhu cầu vector độc lập. Với RAG tài liệu dùng `knowledge.search`. Không tự truy vấn Qdrant để bỏ qua quyền. Kiểm tra lại tenant, workspace, grant và phiên bản trong PostgreSQL.
+- Khi đổi model, số chiều hoặc endpoint, kiểm tra collection mới và reindex từng workspace được phép. Giữ dữ liệu gốc và collection cũ đến khi có quyết định dọn. Phân biệt việc đã xếp hàng với việc worker đã đồng bộ xong.
+- Khi được yêu cầu kiểm thử, dùng PostgreSQL và Qdrant riêng. Báo rõ test bị skip và việc dùng embedding giả lập. Không suy ra chất lượng model thật từ kết quả đó.
+
+## Chuẩn addon và SQL
+
+Đọc [chuẩn thư mục và SQL](../../../ADDONS.md#chuẩn-thư-mục-và-sql) trước khi thêm chức năng.
+
+1. Tạo addon khách hàng bằng `ceca scaffold <name>`. Giữ manifest, đăng ký và models riêng. Chỉ tạo schemas, routes, service, tui hoặc persistence khi thực sự cần.
+2. Lấy ctx đã xác thực ở server, xác minh workspace theo request. Dùng `ceca_center.orm` cho CRUD. Truy cập model qua env hiện tại. Xem `knowledge/models.py` cho view theo quyền. Không dùng tên model hoặc tool do client chọn tùy ý.
+3. Tránh nhúng SQL trong handler, graph, CLI, TUI và `__init__.py`. Truy vấn đặc thù thuộc `persistence.py` hoặc `persistence/` của chủ dữ liệu. Giữ tham số tách khỏi SQL, kiểm tra quyền và phạm vi, nối tiếp giao dịch của caller. Xem `knowledge/service.py` và `knowledge/persistence/provenance.py`. Không tạo một repository cho mỗi model.
+4. Chạy `python -m ceca_center.core.architecture` rồi `python -m unittest discover -s tests` trên Linux với AI_TEST_DATABASE_URL riêng. Kiểm tra kết quả skip. Thử workspace khác default, quyền bị thu hồi, gửi lại cùng request và rollback. Không nới danh sách ngoại lệ chỉ để vượt kiểm tra.
+
 ## VPS và phục hồi P3.6
 
 Không chạy Docker hoặc kiểm thử container trên máy phát triển của người dùng. Các bước Docker dưới đây dành cho staging.
@@ -91,7 +110,7 @@ Test cùng tenant khác chủ, khác tenant trùng workspace, workspace không �
 ## Cấu hình
 
 - Xem [parameters.py](../../../ceca_center/core/parameters.py). Khai báo key theo addon, giá trị mặc định, role ghi và validate. Kiểm tra cách ly tenant/workspace, override từ môi trường, giá trị sai kiểu, reset và audit. Không lưu khóa hay credential vào ai_parameters.
-- Khi thêm provider dùng provider_settings với tên addon cố định từ server. Thử thay URL và xác nhận không gửi khóa mặc định sang host mới. Cập nhật runtime.env.example bằng placeholder.
+- Khi thêm provider dùng provider_settings với tên addon cố định từ server. Thử thay URL và xác nhận không gửi khóa mặc định sang host mới. Cập nhật ceca.conf.example bằng placeholder.
 - Chạy test_advanced_orm, test_workspace_config, test_dataset_orm_export và toàn bộ suite trước bàn giao.
 
 ## Khi thêm AI
@@ -118,14 +137,14 @@ git diff --check
 
 - Viết test bật riêng addon, tắt addon trả 404 với client đã xác thực, sai workspace trả 403, không đăng nhập trả 401. Thêm trường hợp cùng workspace nhưng khác tenant nếu lưu dữ liệu. Dùng FakeProvider trong tests/test_runtime.py cho luồng chat.
 - Test lifecycle bằng TestClient trong with. Nếu thêm job, kiểm tra quyền bị thu hồi sau khi xếp hàng, handler lỗi và cleanup. Khi sửa loader, kiểm tra thiếu dependency, vòng lặp và đóng tài nguyên ngược thứ tự.
-- Khi thay Docker, chạy docker compose config --quiet với .env và runtime.env thử nghiệm. Không in secret. Ghi rõ đã xác minh cấu hình, build hay thực sự chạy container.
+- Khi thay Docker, chạy docker compose config --quiet với .env và ceca.conf thử nghiệm. Không in secret. Ghi rõ đã xác minh cấu hình, build hay thực sự chạy container.
 - Cập nhật ADDONS.md khi đổi hợp đồng addon. Báo lại danh sách addon cần bật, lệnh triển khai, ảnh hưởng dữ liệu, kết quả test và giới hạn chưa xác minh.
 
 ## Kiểm tra ranh giới addon
 
 1. Đọc [bản đồ addon](../../../ADDONS.md#phạm-vi-addon). Tìm nơi đăng ký handler và kiểm tra depends trong __manifest__.py trước khi thêm import. Đặt route, schema, thuật toán và tài nguyên cạnh addon sở hữu. Không tạo lại ceca_center/services.
 2. Worker, audit và streaming thuộc core/orchestration. Đăng ký job qua registry. Không import addon từ core. Dùng core.redaction.redact khi chia sẻ dữ liệu có thể chứa bí mật.
-3. RAG, embedding, Qdrant và nhập Markdown thuộc knowledge. Review Excel, hợp đồng phát hành và template thuộc datasets. Khi đổi template hoặc schema, kiểm tra mã băm trên bản mới và giữ dữ liệu phát hành trước đó.
+3. RAG và nhập Markdown thuộc knowledge. Embedding và Qdrant thuộc hai addon riêng là embedding và vector_qdrant. Review Excel, hợp đồng phát hành và template thuộc datasets. Khi đổi template hoặc schema, kiểm tra mã băm trên bản mới và giữ dữ liệu phát hành trước đó.
 4. Chạy `python -m unittest discover -s tests -p test_addon_boundaries.py`. Kiểm tra import trong tiến trình mới vì sys.modules có thể che phụ thuộc thiếu. Thử feedback khi thiếu datasets và kiểm tra các file templates trong wheel. Chạy thêm test_runtime và test_lifecycle với PostgreSQL thử nghiệm riêng trên Linux.
 
 Khi đổi import giữa addon, chạy `python -m ceca_center.core.architecture`. Công cụ AST yêu cầu depends trực tiếp, xử lý import tương đối và chặn core import addon; không thay thế kiểm tra import động và registry.
@@ -137,12 +156,12 @@ Khi đổi import giữa addon, chạy `python -m ceca_center.core.architecture`
   thêm field nghiệp vụ vào CoreSettings. Tên mới có tiền tố addon, không trùng core
   hoặc addon khác. Giữ tên AI_* cũ khi chuyển cấu hình. Secret phải có secret=True,
   không ghi giá trị thật. Catalog đọc mọi khai báo trên đĩa nhưng không import addon.
-- SQL cần khóa bảng cũ thuộc repository addon; các model mới dùng ceca_center.orm.
-  Xem knowledge/repository.py và knowledge/rag/uploads.py. Hook `registry.job(admit=...)`
+- SQL cần khóa bảng cũ thuộc persistence của addon; các model mới dùng ceca_center.orm.
+  Xem model ORM trong knowledge và knowledge/persistence/uploads.py. Hook `registry.job(admit=...)`
   nhận db, ctx, payload, chạy cùng transaction enqueue và không chạy lại khi replay.
-  Kiểm tenant, workspace, owner, role và thời hạn tại repository. Không commit hoặc
+  Kiểm tenant, workspace, owner, role và thời hạn tại persistence. Không commit hoặc
   làm I/O ngoài DB trong hook. Khai báo receipt_fields tối thiểu để cleanup sau restart.
-- Chạy test_addon_settings, test_knowledge_persistence, test_addon_boundaries và suite
+- Chạy test_sql_boundaries, test_knowledge_scope và suite
   PostgreSQL riêng. Test lỗi provenance rollback queue/audit/reservation, hai lượt
   giữ chỗ đồng thời và core rỗng không tạo bảng knowledge. Kiểm wheel có declarations
   và templates. Không đổi schema hoặc tạo bảng song song chỉ để chuyển chủ sở hữu.

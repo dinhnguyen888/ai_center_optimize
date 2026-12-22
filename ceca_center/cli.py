@@ -1,18 +1,18 @@
 """Unified console. Import Textual only when opening a terminal session."""
 import argparse
-import os
+from ceca_center.config import option
 import sys
 from pathlib import Path
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="ceca", description="CECA Center · local operator console")
-    parser.add_argument("--key-file", default=os.getenv("CECA_KEY_FILE"))
-    parser.add_argument("--workspace", default=os.getenv("CECA_WORKSPACE", "default"))
+    parser.add_argument("--key-file", default=option("CECA_KEY_FILE"))
+    parser.add_argument("--workspace", default=option("CECA_WORKSPACE", "default"))
     parser.add_argument("--json", action="store_true", help="structured output (default for ops)")
     parser.add_argument("command", nargs="?", default="tui",
                         choices=["tui", "addons", "scaffold", "workflow", "jobs", "metrics",
-                                 "worker", "config", "secret", "clients", "chat", "eval",
+                                 "worker", "vectors", "config", "secret", "clients", "chat", "eval",
                                  "doctor", "backup", "restore", "deploy"])
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw and raw[0] == "clients":
@@ -35,7 +35,7 @@ def main(argv=None):
         return ops.main(["worker", *rest])
     if not args.key_file:
         parser.error("set CECA_KEY_FILE or --key-file")
-    if cmd in ("workflow", "jobs", "metrics", "config", "secret", "eval"):
+    if cmd in ("workflow", "jobs", "vectors", "metrics", "config", "secret", "eval"):
         from . import ops
         prefix = [] if cmd in ("workflow", "jobs") else [cmd]
         if not prefix and not rest:

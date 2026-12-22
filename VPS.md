@@ -2,11 +2,11 @@
 
 ## Điều kiện và phạm vi
 
-Dùng host tin cậy có Python 3.11+, Docker Engine và Compose v2 hỗ trợ --wait. Chạy tại thư mục repo. Bốn lệnh bên dưới dùng thư viện chuẩn Python trên host, không cấp Docker socket cho container. Nếu không cài entry point, thay ceca bằng python -m ceca_center.cli. Các lệnh dùng COMPOSE_PROJECT_NAME, COMPOSE_FILE, AI_ENV_FILE và các biến của Compose. Đặt cùng project và bộ file cho mọi lần vận hành. Không chạy hai lệnh thay đổi cùng lúc.
+Dùng host tin cậy có Python 3.11+, Docker Engine và Compose v2 hỗ trợ --wait. Chạy tại thư mục repo. Bốn lệnh bên dưới dùng thư viện chuẩn Python trên host, không cấp Docker socket cho container. Nếu không cài entry point, thay ceca bằng python -m ceca_center.cli. Các lệnh dùng COMPOSE_PROJECT_NAME, COMPOSE_FILE, CECA_CONFIG và các biến của Compose. Đặt cùng project và bộ file cho mọi lần vận hành. Không chạy hai lệnh thay đổi cùng lúc.
 
 ### Cài mới
 
-1. Sao chép ceca_center/runtime.env.example thành runtime.env và đặt POSTGRES_PASSWORD ngẫu nhiên trong .env riêng. Giữ file chỉ cho tài khoản triển khai. Không ghi bí mật vào Git. Giữ AI_DATA_DIR=/var/lib/ai-center/generic. Cấu hình registry và provider. Cổng API mặc định 127.0.0.1:8002, đổi bằng CECA_API_PORT. Đặt reverse proxy HTTPS khi cần cung cấp API từ xa.
+1. Nếu chưa có file cấu hình, sao chép ceca.conf.example thành ceca.conf và đặt POSTGRES_PASSWORD ngẫu nhiên trong .env riêng. Giới hạn quyền đọc file. UID 10001 của API cần đọc được ceca.conf gắn vào container. Xem [cấu hình P5](P5.md) để đặt endpoint embedding và lập lại chỉ mục Qdrant. Compose P5 chưa được kiểm thử Docker. Không ghi bí mật vào Git. Giữ AI_DATA_DIR=/var/lib/ai-center/generic. Cấu hình registry và provider. Cổng API mặc định 127.0.0.1:8002, đổi bằng CECA_API_PORT. Đặt reverse proxy HTTPS khi cần cung cấp API từ xa.
 2. Chạy `ceca deploy`. Lệnh khởi động PostgreSQL, build API, đồng bộ addon qua CLI upgrade, chạy Compose và kiểm tra doctor. Nếu đã có bảng ai_modules, phải dùng `ceca deploy --backup-dir /srv/backups/ceca-before-002`. Chọn thư mục mới ngoài repo. Lệnh dừng API và backup trước khi build, có downtime. Với DB cũ dùng phương án backup riêng trước nếu chưa có ai_modules.
 3. Với WebUI, cấp key theo [OPEN_WEBUI.md](OPEN_WEBUI.md) sau khi cài core. Trên Linux đặt `export COMPOSE_FILE=compose.yaml:compose.webui.yaml`, Windows PowerShell dùng `$env:COMPOSE_FILE='compose.yaml;compose.webui.yaml'`. Đặt cùng cấu hình cho mọi lệnh về sau. Không dùng chung volume giữa hai version WebUI.
 4. Chạy `ceca doctor --json`. JSON chứa trạng thái container, PostgreSQL, bảng module, khóa worker, quyền ghi và dung lượng data, live, ready và đường tới gateway khi bật WebUI. Exit 1 nếu có mục false. Worker giữ khóa không chứng minh mọi job đang tiến triển. Ready chỉ kiểm tra cấu hình. Kiểm tra thêm bằng câu hỏi thử nếu được phép phát sinh chi phí.
@@ -28,7 +28,7 @@ Backup có dữ liệu nhạy cảm, chưa mã hóa. Chỉ lưu vào đích riê
 
 ## Phục hồi sang đích trống
 
-Chỉ phục hồi backup đáng tin cậy. Với cùng source, runtime.env, secret và role PostgreSQL tương thích, chọn project và cổng khác. Bắt đầu bằng core, không trỏ vào dịch vụ ngoài production khi thử khôi phục. DB có thể chứa job, token và session thật.
+Chỉ phục hồi backup đáng tin cậy. Với cùng source, ceca.conf, secret và role PostgreSQL tương thích, chọn project và cổng khác. Bắt đầu bằng core, không trỏ vào dịch vụ ngoài production khi thử khôi phục. DB có thể chứa job, token và session thật.
 
 ```bash
 export COMPOSE_PROJECT_NAME=ceca-restore-test

@@ -1,5 +1,5 @@
 psycopg[binary]==3.3.10
-psycopg-pool==3.3.4
+SQLAlchemy==2.0.59
 fastapi==0.165.1
 uvicorn==0.55.0
 pydantic==2.14.4

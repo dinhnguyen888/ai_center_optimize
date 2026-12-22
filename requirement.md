@@ -49,7 +49,7 @@ Gửi CV đến [my_tran@epam.com](mailto:my_tran@epam.com).
 | Agent state management | Hội thoại, lease và workflow state được lưu trong PostgreSQL. Graph chat gọi `compile()` chưa gắn checkpointer. | Giải thích cách chống chạy trùng và phục hồi hiện tại; chỉ thêm checkpoint LangGraph khi cần tiếp tục graph tại bước đã lưu. |
 | LLM security | Có quyền phía server, kiểm tra quyền nguồn khi streaming, giới hạn tài nguyên và bước duyệt tool ghi. | Kiểm thử prompt injection qua tài liệu, gọi tool vượt quyền, rò rỉ dữ liệu giữa tenant và thu hồi quyền trong phiên. |
 | Tiếng Anh | Không thể đánh giá từ code hoặc JD. | Chuẩn bị CV, demo và phần giải thích kiến trúc bằng tiếng Anh; luyện trao đổi yêu cầu và xử lý câu hỏi kỹ thuật. |
-| MLE, điểm cộng | Có các phần dataset và finetune trong repo, chưa đủ để kết luận đã có quy trình MLE hoàn chỉnh. | Ưu tiên đánh giá có thể chạy lại, quản lý phiên bản dữ liệu và so sánh kết quả trước/sau thay đổi. |
+| MLE, điểm cộng | Có quản lý mẫu đánh giá và export có kiểm soát, chưa có pipeline huấn luyện model. | Ưu tiên đánh giá có thể chạy lại, quản lý phiên bản dữ liệu và so sánh kết quả trước/sau thay đổi. |
 
 ## Đề xuất bổ sung phù hợp với hệ thống
 

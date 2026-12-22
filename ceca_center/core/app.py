@@ -115,8 +115,7 @@ def create_app(settings, *, overrides=None, store=None, selection=None):
     @app.get("/health/ready", tags=["Health"])
     def ready():
         audit.guard()
-        with store.connect() as db:
-            db.execute("SELECT 1").fetchone()
+        store.ping()
         return {"status": "ready", **{k: check() for k, check in addons.health_checks.items()}}
 
     app.state.addons = addons

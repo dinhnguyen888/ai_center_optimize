@@ -8,3 +8,4 @@ build
 **/*.key
 **/.env
 runtime.env
+ceca.conf

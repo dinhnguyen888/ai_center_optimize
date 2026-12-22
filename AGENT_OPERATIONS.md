@@ -20,7 +20,7 @@ ceca workflow show ID
 
 ## P3.5.6 · Chọn provider và ngân sách
 
-Mẫu runtime.env cho hai addon provider đã bật. Chỉ cấu hình fallback nếu cả hai đích được phép nhận dữ liệu này. Ví dụ đơn giá minh họa, điền theo hợp đồng thực tế.
+Mẫu ceca.conf cho hai addon provider đã bật. Chỉ cấu hình fallback nếu cả hai đích được phép nhận dữ liệu này. Ví dụ đơn giá minh họa, điền theo hợp đồng thực tế.
 
 ```dotenv
 AI_AGENT_POLICIES={"study.draft":{"providers":["openai","ollama"],"daily_tokens":80000,"daily_microusd":500000}}

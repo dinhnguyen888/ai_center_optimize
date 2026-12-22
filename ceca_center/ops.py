@@ -29,6 +29,7 @@ def main(argv=None):
     parser.add_argument("--workspace", default="default")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("worker")
+    commands.add_parser("vectors").add_argument("operation", choices=["status", "reindex"])
     evaluation = commands.add_parser("eval")
     evaluation.add_argument("mode", choices=["run", "history", "compare"])
     evaluation.add_argument("suite")
@@ -59,7 +60,11 @@ def main(argv=None):
         ctx = registry.identity.authenticate("Bearer " + args.key_file.read_text(encoding="utf8").strip())
         env = registry.env(ctx, args.workspace)
         catalog = getattr(registry, "ai", None)
-        if args.action == "eval":
+        if args.action == "vectors":
+            if "knowledge.vectors" not in registry.services:
+                parser.error("enable knowledge")
+            result = registry.services["knowledge.vectors"](env, args.operation)
+        elif args.action == "eval":
             if not catalog:
                 parser.error("enable ai_base")
             if args.mode == "history":

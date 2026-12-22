@@ -1,7 +1,7 @@
 """Typed workspace-scoped parameters."""
 
 import json
-import os
+from ceca_center.config import option
 import re
 
 from psycopg.types.json import Jsonb
@@ -29,7 +29,7 @@ class Parameters:
         self._override(key)
 
     def _override(self, key):
-        raw = os.getenv("AI_PARAM_" + key.upper().replace(".", "__"))
+        raw = option("AI_PARAM_" + key.upper().replace(".", "__"))
         if raw is None:
             return None
         try:
@@ -58,7 +58,7 @@ class Parameters:
     def set_param(self, env, key, value):
         ctx = env.current()
         require(ctx, self.spec[key][1], env.workspace)
-        if "AI_PARAM_" + key.upper().replace(".", "__") in os.environ:
+        if self._override(key) is not None:
             raise ServiceError(409, "parameter_locked")
         scope = (env.tenant, env.workspace, key)
         with self.store.connect() as db:

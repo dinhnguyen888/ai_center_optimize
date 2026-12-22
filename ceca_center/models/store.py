@@ -5,7 +5,9 @@ import psycopg
 import time
 from contextlib import contextmanager
 from threading import local
-from psycopg_pool import ConnectionPool
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool, QueuePool
 from uuid import uuid4
 
 from ceca_center.models.schemas import ServiceError, reference_time
@@ -36,11 +38,30 @@ def rows(cursor):
     return lambda values: Row(zip(names, values))
 
 
+class Transaction:
+    """One connection for mapped CRUD, queue, migrations and addon hooks."""
+
+    def __init__(self, connection):
+        self.connection = connection
+        self.driver = connection.connection.driver_connection
+        self.info = self.driver.info
+
+    def transaction(self):
+        return self.driver.transaction()
+
+    def execute(self, query, params=None):
+        # Keep the legacy dict cursor local. SQLAlchemy needs tuple cursors.
+        return self.driver.cursor(row_factory=rows).execute(query, params)
+
+    def session(self):
+        return Session(self.connection, join_transaction_mode="rollback_only", autoflush=False)
+
+
 class Store:
     def __init__(self, settings):
         self.settings = settings
         self._local = local()
-        self._pool = None
+        self.engine = self._engine(pooled=False)
         self.admissions = {}
         self.receipt_fields = {}
         settings.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -70,18 +91,26 @@ NULL DEFAULT 'pending',
 
         migrate(self)
 
+    def _engine(self, *, pooled):
+        options = dict(poolclass=NullPool)
+        if pooled:
+            options = dict(poolclass=QueuePool, pool_size=self.settings.db_pool_size,
+                           max_overflow=0, pool_timeout=5, pool_pre_ping=True)
+        return create_engine(
+            "postgresql+psycopg://", hide_parameters=True,
+            creator=lambda: psycopg.connect(self.settings.database_url, connect_timeout=5),
+            **options,
+        )
+
     @contextmanager
     def pooled(self):
-        with ConnectionPool(
-            self.settings.database_url, min_size=0, max_size=self.settings.db_pool_size,
-            kwargs={"row_factory": rows, "connect_timeout": 5},
-            timeout=5, open=False, check=ConnectionPool.check_connection,
-        ) as pool:
-            self._pool = pool
-            try:
-                yield
-            finally:
-                self._pool = None
+        original = self.engine
+        self.engine = self._engine(pooled=True)
+        try:
+            yield
+        finally:
+            self.engine.dispose()
+            self.engine = original
 
     def track_cache(self, cache):
         caches = getattr(self._local, "caches", None)
@@ -114,11 +143,8 @@ NULL DEFAULT 'pending',
         if current is not None:
             yield current
             return
-        connection = self._pool.connection() if self._pool else psycopg.connect(
-            self.settings.database_url, row_factory=rows, connect_timeout=5
-        )
-        with connection as db:
-            yield db
+        with self.engine.begin() as connection:
+            yield Transaction(connection)
 
     def event(self, db, row, outcome, error_code=None):
         event_id, now = str(uuid4()), time.time()
@@ -232,6 +258,27 @@ NULL DEFAULT 'pending',
             )
             self.event(db, dict(row, effective_role_ids=ctx["role_ids"]), "queued")
             return row
+
+    def ping(self):
+        with self.connect() as db:
+            db.execute("SELECT 1").fetchone()
+
+    def has_queued_requests(self):
+        with self.connect() as db:
+            return bool(db.execute("SELECT 1 FROM requests WHERE state='queued' LIMIT 1").fetchone())
+
+    def trace_events(self, request_pk, *, after=None):
+        """Read events for a request already authorized by get()."""
+        with self.connect() as db:
+            if after is None:
+                return db.execute(
+                    "SELECT * FROM trace_events WHERE request_pk=%s ORDER BY seq LIMIT 1000",
+                    (request_pk,),
+                ).fetchall()
+            return db.execute(
+                "SELECT seq,event,metadata FROM trace_events WHERE request_pk=%s AND seq>%s "
+                "ORDER BY seq LIMIT 100", (request_pk, after),
+            ).fetchall()
 
     def get(self, ctx, request_id):
         with self.connect() as db:

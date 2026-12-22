@@ -13,7 +13,16 @@ services:
       timeout: 3s
       retries: 12
     restart: unless-stopped
+  qdrant:
+    image: qdrant/qdrant:v1.21.0
+    networks: [vector]
+    volumes:
+      - vector-data:/qdrant/storage
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
   api:
+    networks: [default, vector]
     build: .
     depends_on:
       db:
@@ -21,7 +30,9 @@ services:
     environment:
       AI_DATABASE_URL: "host=db dbname=${CECA_DB_NAME:-ceca_center} user=${CECA_DB_NAME:-ceca_center}"
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    env_file: ${AI_ENV_FILE:-./runtime.env}
+      CECA_CONFIG: /run/ceca/ceca.conf
+      CECA_CONTAINER: "1"
+      AI_DATA_DIR: /var/lib/ai-center/generic
     ports:
       - "127.0.0.1:${CECA_API_PORT:-8002}:8000"
     healthcheck:
@@ -31,12 +42,17 @@ services:
       retries: 8
       start_period: 20s
     volumes:
+      - ${CECA_CONFIG:-./ceca.conf}:/run/ceca/ceca.conf:ro
       - ai-center-data:/var/lib/ai-center/generic
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+networks:
+  vector:
+    internal: true
 volumes:
+  vector-data:
   postgres-data:
   ai-center-data:

@@ -100,3 +100,63 @@ def synchronize(registry, app):
         db.execute("""UPDATE ai_modules SET enabled=false, changed_at=now()
                       WHERE enabled AND NOT (name=ANY(%s::text[]))""", (list(registry.plan),))
 
+
+
+def change(settings, command, names):
+    from ceca_center.core.registry import resolve
+    from ceca_center.models.store import Store
+    from ceca_center.core.app import create_app
+
+    if settings.profile != "generic":
+        raise ValueError("Module commands require generic profile")
+    store = Store(settings)
+    with store.atomic() as db:
+        db.execute("SELECT pg_advisory_xact_lock(19761202)")
+        roots = list(dict.fromkeys(n.strip() for n in selected(store, settings.addons).split(",") if n.strip()))
+        previous = resolve(",".join(roots))
+        if command == "install":
+            roots.extend(n for n in names if n not in roots)
+        elif command == "uninstall":
+            if set(names) - previous.keys():
+                raise ValueError("Addon not enabled")
+            roots = [n for n in roots if n not in names]
+        elif command == "use-env":
+            roots = [settings.addons]
+        elif command != "upgrade":
+            raise ValueError(command)
+        selection = ",".join(roots)
+        plan = resolve(selection)
+        if command == "uninstall" and set(names).intersection(plan):
+            raise ValueError("Another enabled addon requires this dependency")
+        if db.execute("SELECT to_regclass('ai_modules')").fetchone()[0]:
+            removed = {row[0] for row in db.execute("SELECT name FROM ai_modules WHERE enabled")} - plan.keys()
+            if removed and db.execute(
+                "SELECT 1 FROM requests WHERE state IN ('queued','running') LIMIT 1"
+            ).fetchone():
+                raise ValueError("Drain jobs before disabling addons")
+        create_app(settings, store=store, selection=selection)
+        if command == "use-env":
+            db.execute("DELETE FROM ai_selection")
+        elif command != "upgrade":
+            db.execute("""INSERT INTO ai_selection VALUES(true,%s)
+                ON CONFLICT(singleton) DO UPDATE SET roots=excluded.roots""", (selection,))
+        return list(plan)
+
+
+def history(db):
+    if not db.execute("SELECT to_regclass('ai_migration_history')").fetchone()[0]:
+        return []
+    return db.execute("""
+        SELECT addon,previous_version,version,script,applied_at
+        FROM ai_migration_history ORDER BY id DESC LIMIT 100
+    """).fetchall()
+
+
+def status(db):
+    roots = None
+    if db.execute("SELECT to_regclass('ai_selection')").fetchone()[0]:
+        roots = db.execute("SELECT roots FROM ai_selection WHERE singleton").fetchone()
+    modules = []
+    if db.execute("SELECT to_regclass('ai_modules')").fetchone()[0]:
+        modules = db.execute("SELECT name,version,enabled FROM ai_modules ORDER BY name").fetchall()
+    return roots, modules

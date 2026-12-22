@@ -1,10 +1,46 @@
-# CECA Center · Bàn giao ngày 21/12/2026
+# CECA Center · Bàn giao P5.1–P5.3
+
+## Bắt đầu từ đây
+
+**Đã dừng theo yêu cầu của anh để anh tự kiểm thử ở phiên sau.** Không tự chạy thêm test, Docker, khởi động hay tắt dịch vụ. Chỉ tiếp tục các thao tác đó khi anh yêu cầu. Không reset Git. Các thay đổi P5 đang ở cây làm việc cùng các thay đổi và file bị đánh dấu xóa từ trước.
+
+Mở [hướng dẫn kiểm thử P5](P5.md) và [cấu hình mẫu](ceca.conf.example). Máy này đã có `ceca.conf` riêng ở gốc repo. Giữ file đó, không chép mẫu đè lên. Các giá trị cục bộ về addon, URL công khai, đường dẫn và host đã được chuyển từ `runtime.env`. File cũ vẫn còn nhưng Compose mới đọc `ceca.conf`.
+
+| Phạm vi | Đã triển khai | Cần kiểm tra tiếp |
+|---|---|---|
+| P5.1 | SQLAlchemy 2.0.59 ánh xạ model, CRUD, domain, truy vấn quan hệ và pool. Giữ API `ceca_center.orm`, ACL, record rules, `_inherit` và hook PostgreSQL. | Kiểm tra nâng cấp trên bản sao dữ liệu cũ. Alembic mới được đánh giá, chưa cài hay tạo revision. |
+| P5.2 | Tách `embedding` và `vector_qdrant`. Knowledge 1.4 phụ thuộc cả hai. Cấu hình triển khai tập trung ở `ceca.conf`. | Xác nhận URL, quyền truy cập, model và số chiều embedding thực tế. Compose đã sửa nhưng chưa chạy. |
+| P5.3 | Tìm kiếm lai bằng RRF, kiểm tra lại quyền trong PostgreSQL, hàng đợi đồng bộ vector có retry, CLI status và reindex theo workspace. | Thử tài liệu cũ, thay phiên bản, đổi model, mất kết nối và phục hồi. Chưa đo chất lượng tìm kiếm hoặc tải thực tế. |
+
+### Kết quả trước lúc dừng
+
+- Đợt gần nhất có 10 test trong checkout qua trên WSL với PostgreSQL và Qdrant 1.21.0 thật. Embedding dùng vector kiểm thử hai chiều. Đã thử thu hồi quyền, lỗi kết nối, fallback, reindex, xóa vector và rollback ORM cùng audit.
+- Chạy riêng 4 test ranh giới và 81 test hồi quy từ bản Git trích ra thư mục tạm. Đã điều chỉnh helper nạp knowledge và kỳ vọng phiên bản 1.4 trong bản tạm. 85 test này không nằm đầy đủ trong checkout hiện tại. Lỗi cấu hình addon tùy chỉnh ở lượt đầu đã được sửa và chạy lại thành công.
+- Đã build wheel và cài vào môi trường Linux mới. `pip check` và `ceca addons plan` đã qua. CLI đọc file cấu hình riêng, nâng cấp database trống và trả về trạng thái cùng số tài liệu đưa vào hàng đợi. Lượt CLI đó dùng workspace trống.
+- Không chạy Docker, không gọi model thật, không nâng cấp database đang phục vụ. PostgreSQL và Qdrant thử nghiệm do trợ lý mở trong WSL đã dừng trước yêu cầu cuối. Thư mục tạm còn tại `/tmp/ceca-p5.NogyAr` nếu WSL chưa dọn. Không phụ thuộc vào thư mục này cho cài đặt mới.
+
+### Việc nên làm đầu tiên ở phiên sau
+
+1. Kiểm tra cấu hình trên bản thử riêng, nhất là `AI_DATABASE_URL`, `AI_DATA_DIR`, `AI_REGISTRY`, URL embedding và Qdrant. Xem [P5.md](P5.md) trước khi chạy lệnh. Không dùng khóa hoặc tài liệu khách thật.
+2. Dùng một tài liệu có câu trả lời đã biết, kiểm tra cả tìm theo từ khóa và hỏi bằng cách diễn đạt khác. Đối chiếu nguồn, đổi workspace rồi thu hồi quyền. Kiểm tra số liệu bằng `ceca vectors status`.
+3. Kiểm tra tài liệu có trước P5 bằng `ceca vectors reindex` ở từng workspace được phép. Lệnh chỉ xếp hàng. Worker phải chạy để xử lý. Giữ collection cũ cho đến khi xác minh bộ mới.
+4. Trước khi đưa lên VPS, kiểm tra quyền đọc file cấu hình của UID 10001, endpoint embedding từ container, volume Qdrant và phương án phục hồi. Đợt này chưa kiểm thử các phần đó.
+
+## Lịch sử trước P5
 
 **Đã tách services** — Xem [bản đồ addon](ADDONS.md#phạm-vi-addon). Worker, audit và streaming nằm trong core/orchestration. RAG thuộc knowledge. Duyệt dữ liệu và mẫu phát hành thuộc datasets. Đã đổi lệnh nhập Markdown và cách tính mã băm của bản phát hành mới.
 
-**Cập nhật phạm vi** — CECA chỉ chạy profile `generic`. Đã gỡ tích hợp ERP và huấn luyện ngoại tuyến. Giữ Odoo 19 làm tài liệu tham khảo cho ORM, phân quyền và vòng đời addon. ODOO.md và QWEN_ARCHIVE.md là tài liệu lịch sử. Dùng PostgreSQL riêng cho CECA, không tái sử dụng hàng đợi ERP cũ.
+**Cập nhật phạm vi** — CECA chỉ chạy profile `generic`. Đã gỡ tích hợp ERP và bộ mã huấn luyện ngoại tuyến. Giữ Odoo 19 làm tài liệu tham khảo cho ORM, phân quyền và vòng đời addon. ODOO.md là tài liệu lịch sử. Dùng PostgreSQL riêng cho CECA, không tái sử dụng hàng đợi ERP cũ.
 
-**Điểm dừng hiện tại** — P4.1 và P4.2 đã triển khai, P4.3 có kiểm tra dependency tự động. Xem kết quả và giới hạn ở mục P4 cuối tài liệu. Các roadmap P3 bên dưới là lịch sử và backlog. Checkout đang có nhiều thay đổi từ các đợt trước; không reset hoặc ghi đè khi tiếp tục.
+## Chuẩn thư mục và SQL đã triển khai
+
+Xem [quy ước và cách kiểm thử](ADDONS.md#chuẩn-thư-mục-và-sql). Sáu addon ai_base, chat, knowledge, workflow, feedback và datasets đã tách SQL trực tiếp vào persistence, schema hoặc migration. View ORM ở models. Scaffold tạo riêng models.py. SQL quản lý addon thuộc core/lifecycle.py, phiên đăng nhập thuộc runtime/identity.py, queue và trace thuộc Store.
+
+Knowledge dùng `service.enqueue` cho hai đường nạp tài liệu. Đọc nguồn qua `knowledge.document` và `knowledge.request_source` theo workspace thật. Đã bỏ đăng ký hai model nội bộ `knowledge.provenance` và `knowledge.provenance_write`. Bảng cũ vẫn giữ nguyên. Nếu addon ngoài repo gọi các model này, chuyển sang model tài liệu hoặc luồng nạp qua service.
+
+Bộ test cũ đã được đánh dấu xóa trong checkout trước đợt này. Các test mới trong repo là `test_sql_boundaries.py` và `test_knowledge_scope.py`. Bước tiếp theo đề xuất là chuyển dần CRUD trên bảng cũ sang ORM khi đảm bảo tương đương về quyền và giao dịch. Chưa thay đổi triển khai Docker hay dữ liệu khách hàng.
+
+**Mốc P4 trước đó** — P4.1 và P4.2 đã triển khai, P4.3 có kiểm tra dependency tự động. Xem kết quả và giới hạn ở mục P4 cuối tài liệu. Các roadmap P3 bên dưới là lịch sử và backlog. Checkout đang có nhiều thay đổi từ các đợt trước; không reset hoặc ghi đè khi tiếp tục.
 
 ## Hướng đã chọn
 
@@ -24,11 +60,11 @@
 
 Hai roadmap trước dùng trùng mã P2.2 và P2.3. Cả nhóm terminal lẫn nhóm thực thi và cấu hình đều đã được triển khai.
 
-## Bắt đầu phiên tiếp theo
+## Ghi chú phiên P3
 
 Không chạy Docker, build hoặc test container trên máy phát triển này theo yêu cầu của người dùng. Chỉ kiểm tra tĩnh hoặc sử dụng máy staging riêng khi được phép.
 
-**Ưu tiên mới nhất** — Tạm dừng phát triển giao diện, tập trung core CECA. P3.5.1–4 đã triển khai [constraints, fields_get, cache sau savepoint và Rule](ORM_SECURITY_AI.md), [depends_min, kiểm cú pháp migration và history](ADDONS.md#cli). Lượt kiểm tra mới nhất trên PostgreSQL riêng qua WSL đạt 64 test, 1 test Gradio chạy riêng cũng qua. Chưa cập nhật container đang phục vụ. Các mục giao diện dưới đây là lịch sử và backlog.
+**Ưu tiên khi làm P3** — Tạm dừng phát triển giao diện, tập trung core CECA. P3.5.1–4 đã triển khai [constraints, fields_get, cache sau savepoint và Rule](ORM_SECURITY_AI.md), [depends_min, kiểm cú pháp migration và history](ADDONS.md#cli). Lượt kiểm tra khi đó trên PostgreSQL riêng qua WSL đạt 64 test, 1 test Gradio chạy riêng cũng qua. Chưa cập nhật container đang phục vụ. Các mục giao diện dưới đây là lịch sử và backlog.
 
 **P3.5.5–7 đã triển khai** — [Điều phối agent, ngân sách và đánh giá](AGENT_OPERATIONS.md). ai_base 1.3, workflow 1.2, study_review 1.2. Test PostgreSQL riêng trên WSL đạt 67 bài, 1 bài Gradio cần môi trường riêng. Chưa nâng cấp Docker đang chạy, chưa gọi model thật.
 

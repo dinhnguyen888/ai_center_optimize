@@ -100,11 +100,7 @@ def router(app):
             "expires_at": ctx["credential_expires_at"],
         }
         if ctx["credential_source"] == "google_session":
-            with app.state.store.connect() as db:
-                value["csrf_token"] = db.execute(
-                    "SELECT csrf FROM web_sessions WHERE digest=%s",
-                    (ctx["credential_digest"],),
-                ).fetchone()[0]
+            value["csrf_token"] = identity.csrf_token(ctx)
         return JSONResponse(value, headers={"Cache-Control": "no-store"})
 
     @routes.post("/auth/logout")
@@ -127,47 +123,12 @@ def router(app):
         ctx = identity.request_context(request)
         if ctx["credential_source"] != "google_session":
             raise ServiceError(403, "browser_session_required")
-        with app.state.store.connect() as db:
-            return {
-                "tenants": [
-                    r[0]
-                    for r in db.execute(
-                        "SELECT tenant_id FROM memberships WHERE user_id=%s AND enabled=1",
-                        (ctx["subject_id"],),
-                    )
-                ]
-            }
+        return {"tenants": identity.tenants(ctx)}
 
     @routes.post("/auth/tenant")
     def switch(body: TenantSwitch, request: Request):
-        import secrets
-        import time
-
         ctx = identity.request_context(request)
-        if ctx["credential_source"] != "google_session":
-            raise ServiceError(403, "browser_session_required")
-        new = secrets.token_urlsafe(48)
-        with app.state.store.connect() as db:
-            db.execute("SELECT pg_advisory_xact_lock(19761201)")
-            if not db.execute(
-                "SELECT 1 FROM memberships WHERE user_id=%s AND tenant_id=%s AND enabled=1",
-                (ctx["subject_id"], body.tenant_id),
-            ).fetchone():
-                raise ServiceError(403, "membership_required")
-            db.execute(
-                "DELETE FROM web_sessions WHERE digest=%s", (ctx["credential_digest"],)
-            )
-            db.execute(
-                "INSERT INTO web_sessions VALUES(%s,%s,%s,%s,%s,%s)",
-                (
-                    digest(new),
-                    ctx["subject_id"],
-                    body.tenant_id,
-                    secrets.token_urlsafe(32),
-                    time.time() + settings.session_seconds,
-                    time.time(),
-                ),
-            )
+        new = identity.switch_tenant(ctx, body.tenant_id)
         return cookie(JSONResponse({"tenant_id": body.tenant_id}), new)
 
     return routes

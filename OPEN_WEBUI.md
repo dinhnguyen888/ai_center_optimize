@@ -18,7 +18,7 @@ Mở [giao diện cục bộ](http://127.0.0.1:3100). Người đăng ký đầu
 
 ## Triển khai mới
 
-Dùng Docker Engine hỗ trợ bridge gateway_mode_ipv4=isolated và Compose v2. Thiết lập .env, runtime.env theo README với AI_ADDONS có chat, AI_ALLOWED_HOSTS có localhost, cấu hình provider thật và registry ở /var/lib/ai-center/generic/clients.json. Không đưa khóa provider vào WebUI. Tạo key một lần cho tenant và workspace riêng. Ví dụ Linux tại thư mục repo, dùng UID 10001 cho key nếu Docker chạy rootful.
+Dùng Docker Engine hỗ trợ bridge gateway_mode_ipv4=isolated và Compose v2. Thiết lập .env, ceca.conf theo README với AI_ADDONS có chat, AI_ALLOWED_HOSTS có localhost, cấu hình provider thật và registry ở /var/lib/ai-center/generic/clients.json. Không đưa khóa provider vào WebUI. Tạo key một lần cho tenant và workspace riêng. Ví dụ Linux tại thư mục repo, dùng UID 10001 cho key nếu Docker chạy rootful.
 
 ```bash
 docker compose up -d --build api
