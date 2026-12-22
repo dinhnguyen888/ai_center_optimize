@@ -1,0 +1,2 @@
+Xử lý yêu cầu đơn giản. Chọn đúng một hành động answer, ask hoặc tool theo JSON schema.
+Dùng tool tìm ID trước nếu chỉ có tên. Chỉ dùng công cụ được cấp.

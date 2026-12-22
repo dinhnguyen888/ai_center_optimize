@@ -1,5 +1,47 @@
 # ORM, quyền truy cập và khả năng AI
 
+## Metadata và cache giao dịch · P3.5.2
+
+Gọi `env["study.topic"].fields_get()` hoặc `fields_get(["exercises"], ["type", "relation"])` từ Python. Kết quả là dict mới theo tên trường. Thuộc tính gồm type, required, readonly và khi phù hợp có relation hoặc depends. Trường thường dùng tên kiểu Python. readonly mô tả cách ghi trường, không bảo đảm người dùng có quyền ghi.
+
+ORM kiểm ACL read và nhóm trường ở mỗi lần gọi. Ẩn computed nếu thiếu quyền trên đầu vào. Ẩn quan hệ nếu thiếu ACL đọc model đích hoặc cột nghịch đảo One2many. Không xuất hàm Python, quy tắc, cấu trúc bảng hoặc giá trị bản ghi. Không cache metadata theo tên model dùng chung nhiều người.
+
+Cache computed gắn với env. Store theo dõi cache khi ORM được dùng trong atomic. Kết thúc giao dịch hoặc savepoint, cả khi thành công lẫn rollback, Store xóa các cache đã tham gia trên thread đó. Đổi lại một số giá trị phải tính lại sau savepoint thành công. Không có đồng bộ cache giữa các tiến trình. Không await trong atomic.
+
+## Quy tắc từng bản ghi · P3.5.4
+
+Ví dụ khai báo ở model gốc có trường chuỗi state và số nguyên amount:
+
+```python
+from ceca_center.orm import Domain, Rule
+
+_rules = (
+    Rule(Domain("state", "!=", "archived")),
+    Rule(Domain("amount", "<=", 500), operations=("write",), roles=("staff",)),
+    Rule(Domain("amount", "<=", 5000), operations=("write",), roles=("manager",)),
+)
+```
+
+Quy tắc mặc định áp dụng read, create, write, unlink. Không có roles nghĩa là bắt buộc cho tất cả. Các quy tắc chung kết hợp AND. Các quy tắc nhóm khớp vai trò và thao tác kết hợp OR. Người có cả hai nhóm trong ví dụ được sửa đến 5000 nếu ACL và phạm vi cho phép. **Không có nhóm khớp thì không thêm giới hạn nhóm.** Muốn chỉ hai nhóm được sửa phải giới hạn write trong _acl. Không có Rule nào mở rộng tenant, workspace hoặc quyền sở hữu.
+
+Chỉ dùng Domain tĩnh với id và trường lưu trữ vô hướng. Khai báo tuple, không truyền SQL. Lỗi trường, kiểu hoặc toán tử làm dừng nạp model. Bộ lọc áp dụng trước LIMIT. Ghi kiểm tra trước và sau thay đổi, tạo kiểm tra sau INSERT trong cùng giao dịch. Chuyển sang trạng thái bị cấm sẽ rollback với 403. Bản ghi ngoài phạm vi trả 404. set_links kiểm tra quyền write của nguồn và read của đích. SQL thủ công không tự áp dụng Rule.
+
+Đối chiếu Odoo 19 [fields_get](https://github.com/odoo/odoo/blob/19.0/odoo/orm/models.py), [Environment](https://github.com/odoo/odoo/blob/19.0/odoo/orm/environments.py) và [ir.rule](https://github.com/odoo/odoo/blob/19.0/odoo/addons/base/models/ir_rule.py). CECA dùng quy tắc trong code addon, chưa có biểu thức động quản lý trong DB.
+
+## Ràng buộc dữ liệu trong ORM
+
+Khai báo trên model bảng gốc. Ví dụ với hai cột số bắt buộc:
+
+```python
+_constraints = {
+    "invalid_range": (("minimum", "maximum"), lambda low, high: low <= high),
+}
+```
+
+Khi create, ORM chạy tất cả quy tắc. Khi write, chỉ chạy quy tắc có trường vừa ghi. PostgreSQL RETURNING lấy các giá trị sau ghi, kể cả cột không có trong bản cập nhật. Hàm đồng bộ nhận đối số đúng thứ tự khai báo, phải trả True, xử lý None nếu cột nullable và không có tác dụng phụ. Vi phạm trả 422 cùng mã cố định và rollback thao tác trong savepoint. Không đưa dữ liệu riêng vào mã lỗi.
+
+Không áp dụng cho view, SQL trực tiếp hoặc dữ liệu cũ chưa sửa. Dùng constraint PostgreSQL cho tính duy nhất và toàn vẹn giữa các bản ghi khi có ghi đồng thời. Xem [study.exercise](custom_addons/study/__init__.py).
+
 [Provider, agent, tool và nâng cấp từ ai_center](AI_FRAMEWORK.md)
 
 [CLI, workflow, job và báo cáo chi phí AI](OPERATIONS.md)

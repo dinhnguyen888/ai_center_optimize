@@ -1,1 +1,0 @@
-"""Odoo workflow compatibility adapter."""

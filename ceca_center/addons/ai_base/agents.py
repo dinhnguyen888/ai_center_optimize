@@ -57,3 +57,4 @@ def register_agent(registry, agent_class):
         return await catalog.run_chat(env, args, agent, question)
 
     catalog.add("agent", name, agent.schema, run, role=agent.role)
+    catalog.agent_prompts[name] = agent.prompt

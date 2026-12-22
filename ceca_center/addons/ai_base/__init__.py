@@ -3,6 +3,8 @@ from dataclasses import replace
 from .capabilities import Catalog
 from .provider import Provider
 from .metrics import Metrics
+from .routing import Router
+from .evaluation import Case, Evaluations
 from .agents import Agent, AgentInput, register_agent
 from .tools import Tool, Tools
 from pydantic import BaseModel
@@ -68,6 +70,9 @@ def provider_settings(settings, addon):
 
 def register(app, registry):
     registry.ai = Catalog()
+    registry.ai.agent_prompts = {}
+    registry.ai.evaluations = Evaluations(registry)
+    registry.ai.router = Router(registry)
     registry.ai.metrics = Metrics(app.state.store)
     registry.ai.tools = Tools(app.state.store)
     registry.cleanups.append(registry.ai.tools.cleanup)

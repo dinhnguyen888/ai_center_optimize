@@ -39,9 +39,11 @@ def scripts(root, old, target):
     return result
 
 
-def migrate(db, files, old):
+def migrate(db, name, files, old):
     for file in files:
         runpy.run_path(str(file))["migrate"](db, old)
+        db.execute("""INSERT INTO ai_migration_history(addon,previous_version,version,script)
+                      VALUES (%s,%s,%s,%s)""", (name, old, file.parent.name, file.name))
 
 
 def synchronize(registry, app):
@@ -56,7 +58,11 @@ def synchronize(registry, app):
             name TEXT PRIMARY KEY, version TEXT NOT NULL, enabled BOOLEAN NOT NULL,
             changed_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
         installed = {r["name"]: r for r in db.execute("SELECT * FROM ai_modules")}
+        db.execute("""CREATE TABLE IF NOT EXISTS ai_migration_history (
+            id BIGSERIAL PRIMARY KEY, addon TEXT NOT NULL, previous_version TEXT NOT NULL,
+            version TEXT NOT NULL, script TEXT NOT NULL, applied_at TIMESTAMPTZ DEFAULT clock_timestamp())""")
         pending = []
+        prepared = []
         for name, package in registry.plan.items():
             module = import_module(package)
             root = Path(module.__file__).parent
@@ -67,14 +73,19 @@ def synchronize(registry, app):
                 raise ValueError(f"Refusing downgrade of {name}: {old} -> {target}")
             version(target)
             steps = scripts(root, old, target) if old and old != target else None
+            for files in (steps or {}).values():
+                for file in files:
+                    compile(file.read_text(encoding="utf-8"), str(file), "exec")
+            prepared.append((name, module, manifest, target, old, steps))
+        for name, module, manifest, target, old, steps in prepared:
             if steps:
-                migrate(db, steps["pre"], old)
+                migrate(db, name, steps["pre"], old)
             if not old and "pre_init_hook" in manifest:
                 getattr(module, manifest["pre_init_hook"])(db)
             registry.register_module(name, module, manifest, app)
             if steps:
-                migrate(db, steps["post"], old)
-                pending.append((steps["end"], old))
+                migrate(db, name, steps["post"], old)
+                pending.append((name, steps["end"], old))
             if not old and "post_init_hook" in manifest:
                 getattr(module, manifest["post_init_hook"])(db)
             db.execute("""INSERT INTO ai_modules(name, version, enabled) VALUES (%s,%s,true)
@@ -84,8 +95,8 @@ def synchronize(registry, app):
         from ceca_center.core.relations import finalize
 
         finalize(registry, db)
-        for files, old in pending:
-            migrate(db, files, old)
+        for name, files, old in pending:
+            migrate(db, name, files, old)
         db.execute("""UPDATE ai_modules SET enabled=false, changed_at=now()
                       WHERE enabled AND NOT (name=ANY(%s::text[]))""", (list(registry.plan),))
 

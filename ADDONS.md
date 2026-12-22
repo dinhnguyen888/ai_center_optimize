@@ -20,11 +20,28 @@ Khi tạo model, phân quyền, agent, tool hoặc workflow, đọc [ORM, securi
 | Nạp addon và quản lý tài nguyên | `ceca_center/modules.py`, `core/app.py` |
 | Xác thực, quyền, giới hạn | `runtime/boundary.py`, `routes/dependencies.py`, `auth.py` |
 | Gọi model, kiểm tra trích dẫn, lưu lượt chat | `addons/chat/graph.py`, `addons/ai_base/provider.py`, `addons/chat/conversations.py` |
-| PostgreSQL, hàng đợi và audit | `models/store.py`, `models/migrations.py`, `services/orchestration/` |
+| PostgreSQL, hàng đợi và audit | `models/store.py`, `models/migrations.py`, `core/orchestration/` |
 | Quan hệ, recordset, domain và computed | `core/orm.py`, `core/relations.py`, `custom_addons/study/` ở gốc repo |
 | Cấu hình workspace và provider | `core/parameters.py`, `runtime.env.example` |
 
-Các đường dẫn con trong bảng tính từ `ceca_center/`. `odoo_addons/` chạy ở máy chủ ERP. Profile tương thích `odoo` có app riêng, xem [ODOO.md](ODOO.md).
+Các đường dẫn con trong bảng tính từ `ceca_center/`. CECA chỉ chạy profile `generic`. Đặt nghiệp vụ khách hàng trong `custom_addons/`.
+
+## Phạm vi addon
+
+| Chức năng | Mã nguồn và phụ thuộc |
+|---|---|
+| Hàng đợi, audit và luồng sự kiện | `core/orchestration/` chạy handler do addon đăng ký. Core không import addon cụ thể. |
+| Tài liệu, upload, embedding, tìm kiếm và Qdrant | `addons/knowledge/` và `addons/knowledge/rag/`. Chat và datasets khai báo phụ thuộc knowledge. |
+| Duyệt Excel, kiểm tra quyết định và phát hành dataset | `addons/datasets/routes.py`, `review.py`, `decision.py`, `tool_schemas.py` và `templates/`. Hàm cleanup dọn cả mẫu hết hạn. |
+| Che khóa, mật khẩu và email | `core/redaction.py` dùng chung cho feedback và datasets. Feedback hoạt động độc lập với datasets. |
+| Gọi model | `addons/ai_base/` và `addons/provider_*/`. Cấu hình Ollama qua provider_ollama và AI_OLLAMA_URL. |
+
+### Nâng cấp từ cây services cũ
+
+- Cập nhật script nhập Markdown sang `python -m ceca_center.addons.knowledge.import_knowledge`. Các tham số giữ nguyên.
+- Đã bỏ adapter suy luận Qwen cũ. Chọn provider và model theo [AI Framework](AI_FRAMEWORK.md). Không dùng AI_MODEL_DIGEST, AI_PROMPT_BUDGET hay AI_ROUTER_MODEL để cấu hình provider.
+- AI_PROMPTS_DIR vẫn có thể chỉ tới thư mục chứa common.txt và qwen.txt. Mặc định dùng templates của datasets. Bản phát hành mới tính contract_sha256 từ hai mẫu và mã schema quyết định, công cụ. Giá trị này khác phiên bản trước. Bản đã lưu giữ nguyên mã băm cũ.
+- Không cần di chuyển bảng. Không bật datasets chỉ để dùng feedback. Kiểm tra độc lập bằng `python -m unittest discover -s tests -p test_addon_boundaries.py`.
 
 ## Đối chiếu mã nguồn Odoo 19
 
@@ -34,6 +51,16 @@ Các đường dẫn con trong bảng tính từ `ceca_center/`. `odoo_addons/` 
 - [registry.py](https://github.com/odoo/odoo/blob/19.0/odoo/orm/registry.py) quản lý model theo database. Ở đây mỗi app có `app.state.addons` quản lý dịch vụ, tác vụ và vòng đời. `app.state.registry` vẫn dành cho danh tính.
 
 ## CLI
+
+### Kiểm tra phiên bản và lịch sử migration · P3.5.3
+
+Trong __manifest__.py có thể khai báo `"depends": ["chat"], "depends_min": {"chat": "1.3"}`. Mỗi khóa depends_min phải là phụ thuộc trực tiếp. Resolver so sánh phiên bản source theo số, ví dụ 1.10 cao hơn 1.9. Không tự tải hoặc cập nhật code. Chạy `ceca addons plan` để kiểm tra cấu hình môi trường và `ceca addons status` để xem lựa chọn thực tế trong DB.
+
+Khi đồng bộ, CECA chuẩn bị danh sách script và kiểm cú pháp Python của các migration cần chạy cho toàn bộ plan trước khi gọi hook hoặc chạy script đầu tiên. Sau đó chạy pre và post theo thứ tự phụ thuộc, finalize quan hệ rồi chạy end. Không thực hiện I/O bên ngoài ở cấp import hoặc trong migration vì PostgreSQL không thể rollback các thao tác đó.
+
+`ceca addons history --json` đọc tối đa 100 dòng mới nhất theo thứ tự ID giảm dần từ ai_migration_history. Mỗi dòng gồm addon, phiên bản trước nâng cấp, thư mục version của script, tên file và thời gian chạy. Lịch sử commit cùng thay đổi schema và phiên bản. Nếu end lỗi, các bản ghi của lần nâng cấp đó cũng rollback. Không phục dựng các lần chạy trước khi có bảng này. Không dùng lịch sử để đánh giá các lần nâng cấp thất bại.
+
+Tham khảo [loading.py](https://github.com/odoo/odoo/blob/19.0/odoo/modules/loading.py) và [migration.py](https://github.com/odoo/odoo/blob/19.0/odoo/modules/migration.py) của Odoo 19. depends_min và history là phần riêng của CECA.
 
 Chạy tại thư mục repo trên Linux hoặc WSL. Các lệnh thay đổi trạng thái dùng profile generic, AI_DATABASE_URL và AI_DATA_DIR của bản cài. Dừng API, đợi job xong và backup trước khi nâng cấp. Không sửa danh sách addon khi worker còn chạy.
 
@@ -171,7 +198,7 @@ Theo ý tưởng savepoint trong [sql_db.py](https://github.com/odoo/odoo/blob/1
 
 ## Cài mới trên VPS
 
-Theo [README](README.md#deployment-and-checks) để tạo .env và runtime.env. Giữ quyền file 0600. Điền tên miền, allowed hosts, provider URL và model, chọn AI_ADDONS. Compose cấp mật khẩu cho db và API. Database không mở cổng ra host. Nếu chạy Python trực tiếp, đặt AI_DATABASE_URL và dùng tài khoản riêng có quyền tạo bảng. Profile Odoo dùng Codex cần cơ chế đăng nhập PostgreSQL cho tiến trình MCP như .pgpass quyền 0600.
+Theo [README](README.md#deployment-and-checks) để tạo .env và runtime.env. Giữ quyền file 0600. Điền tên miền, allowed hosts, provider URL và model, chọn AI_ADDONS. Compose cấp mật khẩu cho db và API. Database không mở cổng ra host. Nếu chạy Python trực tiếp, đặt AI_DATABASE_URL và dùng tài khoản riêng có quyền tạo bảng.
 
 ```bash
 docker compose config --quiet
@@ -187,3 +214,66 @@ curl -fsS http://127.0.0.1:8002/health/ready
 Đây là bản cài PostgreSQL mới. Không tự chuyển file SQLite. Nếu đang có khách thật, giữ phiên bản cũ, dừng ghi và sao lưu cả thư mục dữ liệu trước khi thử ở môi trường riêng. Cần kế hoạch nhập và đối soát riêng trước khi chuyển khách sang bản này.
 
 Trước nâng cấp, dừng API, sao lưu volume ai-center-data (khóa, corpus, upload, audit), file cấu hình và tạo dump bằng `docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > backup.dump` trên Linux. Giữ bản sao mã nguồn và addon tương ứng. Kiểm tra phục hồi bằng pg_restore vào database trống riêng cùng bản sao volume với đúng đường dẫn. Kiểm tra quyền, lịch sử chat và tài liệu trước khi chuyển lưu lượng. Nếu dùng Qdrant cần sao lưu hoặc dựng lại chỉ mục tương ứng. Không dùng down -v để nâng cấp.
+
+## Kiểm tra phụ thuộc tĩnh
+
+Chạy `python -m ceca_center.core.architecture` để kiểm tra import tuyệt đối và tương đối giữa addon so với depends trực tiếp; core không được import addon. Công cụ chỉ đọc AST và manifest, không thực thi addon. Import động và tra cứu dịch vụ lúc chạy vẫn cần kiểm thử registry và tiến trình sạch.
+
+## Cấu hình triển khai do addon khai báo · P4.1
+
+`settings.py` chỉ khai báo hạ tầng trong `CoreSettings`. Manifest addon khai báo
+`"settings": "__settings__.py"`; file này là literal Python, đọc bằng `ast.literal_eval`,
+không được import, gọi hàm hoặc chứa mã thực thi. Bộ ghép ở `core/settings.py` đọc
+các khai báo của cả addon chuẩn và `custom_addons` mà không import package addon.
+
+```python
+{'fields': {
+    'school_title': {'type': 'str', 'default': 'Ôn tập 日本語'},
+    'school_limit': {'type': 'int', 'default': 20, 'min': 1, 'max': 100},
+    'school_api_key': {'type': 'str', 'default': '', 'secret': True},
+}}
+```
+
+Các kiểu gồm `str`, `int`, `bool`, `path`. Path có `relative=True` được tính từ thư mục
+addon; datasets dùng cách này cho templates trong wheel. `url='origin'` yêu cầu HTTPS
+hoặc loopback HTTP, `url='service'` cho phép HTTP nội bộ. Cả hai cấm userinfo, query và
+fragment. `paired` là danh sách cặp tên trường phải cùng được đặt hoặc cùng để trống;
+knowledge dùng cho Qdrant và embedding model. Tên trường phải duy nhất trên toàn bản
+cài, không được đè core; addon mới nên dùng tiền tố tên addon. Metadata dataclass ghi
+addon sở hữu mỗi trường.
+
+Giữ nguyên `Settings(...)`, `dataclasses.replace`, các giá trị mặc định và tên biến
+`AI_<TÊN_TRƯỜNG>` hiện có. `secret=True` ẩn giá trị khỏi repr. Đây là cấu hình triển khai
+đọc khi tiến trình khởi động, khác với `registry.config` theo tenant/workspace và
+`registry.secrets`. Catalog đọc và kiểm tra khai báo của mọi addon có trên đĩa, kể cả
+addon chưa bật; AI_ADDONS vẫn chỉ quyết định nạp mã và schema. Thêm hoặc sửa khai báo
+cần khởi động lại. Không ghi giá trị secret thật trong khai báo.
+
+Quyền sở hữu: ai_base giữ provider chung; knowledge giữ upload, retrieval và embedding;
+chat giữ hạn hội thoại và rate limit; feedback giữ consent collection và retention;
+datasets giữ đường dẫn templates. Các trường tương thích `max_pages` và `regex_rules`
+vẫn được chấp nhận, không khôi phục xử lý PDF hay công cụ regex cũ.
+
+Tham chiếu đã đọc: [res_config.py của Odoo 19](https://github.com/odoo/odoo/blob/19.0/odoo/addons/base/models/res_config.py)
+về field cấu hình do module mở rộng, và [module.py](https://github.com/odoo/odoo/blob/19.0/odoo/modules/module.py)
+về manifest literal. Cơ chế ghép dataclass là hợp đồng riêng của CECA.
+
+## Persistence thuộc addon · P4.2
+
+Store chỉ giữ kết nối, giao dịch, queue, receipt và audit. Knowledge sở hữu bảng uploads,
+request_sources và knowledge_provenance; khởi động core rỗng không tạo các bảng này.
+`knowledge.repository.KnowledgeRepository.enqueue` gộp admission, reservation, audit
+và provenance trong `store.atomic()`. Dùng lại bảng cũ, không sao chép hoặc đổi tên dữ liệu.
+Knowledge tăng lên 1.3; register xử lý cả cài trắng lẫn bảng đã tồn tại.
+
+`registry.job(..., admit=callback, receipt_fields=(...))` cho addon kiểm tra và giữ tài
+nguyên trong giao dịch queue. Callback đồng bộ nhận `(db, ctx, payload)`, chỉ dùng `db`
+được truyền, không commit hoặc làm I/O ngoài DB. Hook chạy sau kiểm tra request trùng
+và quota, trước INSERT queue; replay không chạy hook lần hai. `receipt_fields` chỉ giữ
+metadata cần thiết sau finish/recover, không khai báo prompt hoặc credential. Ingest giữ
+upload_id để cleanup sau restart. Worker, queue và Store không biết schema upload.
+
+`Uploads.reserve` là repository SQL chuyên biệt vì cần `FOR UPDATE` trên bảng cũ:
+kiểm role document_admin, workspace, tenant, chủ sở hữu, trạng thái và hạn dùng trước
+khi đổi validated → reserved. ORM hiện vẫn đọc knowledge.document theo grant; không
+đổi view này thành bảng song song hoặc dùng SQL để bỏ qua chính sách bản ghi.

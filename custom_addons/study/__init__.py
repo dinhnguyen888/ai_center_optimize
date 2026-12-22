@@ -28,6 +28,10 @@ class Topic(Model):
 
 class Exercise(Model):
     _name = "study.exercise"
+    _constraints = {
+        "negative_minutes": (("minutes",), lambda minutes: minutes >= 0),
+        "blank_question": (("question",), lambda question: bool(question.strip())),
+    }
     _acl = Topic._acl
     topic_id = Many2one("study.topic", required=True)
     question = Field(required=True)

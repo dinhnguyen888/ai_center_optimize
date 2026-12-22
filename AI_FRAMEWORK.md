@@ -1,5 +1,7 @@
 # CECA Center · Provider, agent và tool
 
+[Điều phối nhiều agent, định tuyến provider, hạn mức và đánh giá hồi quy](AGENT_OPERATIONS.md)
+
 Xem [TERMINAL.md](TERMINAL.md) để cấu hình model và khóa theo workspace thay cho giá trị mặc định trong môi trường, đăng ký TUI và gọi agent trong workflow.
 
 Xem [vận hành bằng CLI](OPERATIONS.md) cho workflow, xử lý lỗi và đơn giá token.
@@ -9,7 +11,7 @@ Xem [vận hành bằng CLI](OPERATIONS.md) cho workflow, xử lý lỗi và đ�
 ## Nâng cấp từ ai_center
 
 - Sao lưu theo ADDONS.md trước khi nâng cấp. Giữ tên project Compose và volume. Với volume PostgreSQL cũ có cả user và database tên ai_center, đặt `CECA_DB_NAME=ai_center` trong .env của Compose trước khi khởi động. Đổi biến môi trường không đổi tên database đã tạo. Cài mới mặc định dùng ceca_center.
-- Đổi import Python, lệnh CLI thành `python -m ceca_center.modules`, ASGI thành `ceca_center.main:create_app --factory` và module trong mcp_servers.json thành `ceca_center.services.adapters.mcp_server`. Cài lại package nếu dùng virtualenv. Đăng nhập lại sau khi đổi cookie.
+- Đổi import Python, lệnh CLI thành `python -m ceca_center.modules`, ASGI thành `ceca_center.main:create_app --factory`. Cài lại package nếu dùng virtualenv. Đăng nhập lại sau khi đổi cookie.
 - Giữ AI_*, /etc/ai-center, /var/lib/ai-center, volume ai-center-data và mã định dạng trao đổi v1 cũ. Nâng cấp ai_base 1.2 và chat 1.3 theo quy trình lifecycle trước khi mở lưu lượng. Kiểm tra lịch sử, quyền và tác vụ định kỳ.
 
 ## P1.1 · Chọn model

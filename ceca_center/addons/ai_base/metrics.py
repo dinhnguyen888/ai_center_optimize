@@ -12,6 +12,7 @@ from ceca_center.auth import require
 from ceca_center.models.schemas import ServiceError
 
 usage = ContextVar("generation_usage", default=None)
+observations = ContextVar("evaluation_observations", default=None)
 
 
 def record_usage(value):
@@ -58,12 +59,15 @@ class Metrics:
         start, clock = time.time(), time.monotonic()
         error = None
         try:
-            yield
+            yield counts
         except BaseException as exc:
             error = f"http_{exc.status}" if isinstance(exc, ServiceError) else type(exc).__name__
             raise
         finally:
             usage.reset(token)
+            if observations.get() is not None:
+                observations.get().append(dict(provider=provider, model=model, agent=agent,
+                    tokens=list(counts), usd=cost(provider, counts), error=error))
             try:
                 await run_in_threadpool(self.save, (env.tenant, env.workspace, env.subject,
                     provider, model, agent, start, round((time.monotonic()-clock)*1000),

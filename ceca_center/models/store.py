@@ -41,6 +41,8 @@ class Store:
         self.settings = settings
         self._local = local()
         self._pool = None
+        self.admissions = {}
+        self.receipt_fields = {}
         settings.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(settings.data_dir, 0o700)
         with self.connect() as db:
@@ -81,16 +83,27 @@ NULL DEFAULT 'pending',
             finally:
                 self._pool = None
 
+    def track_cache(self, cache):
+        caches = getattr(self._local, "caches", None)
+        if caches is not None:
+            caches[id(cache)] = cache
+
     @contextmanager
     def atomic(self):
         """Synchronous unit of work. Nested scopes use PostgreSQL savepoints."""
         with self.connect() as db:
             previous = getattr(self._local, "db", None)
+            if previous is None:
+                self._local.caches = {}
             self._local.db = db
             try:
                 with db.transaction():
                     yield db
             finally:
+                for cache in self._local.caches.values():
+                    cache.clear()
+                if previous is None:
+                    self._local.caches = None
                 self._local.db = previous
 
     @contextmanager
@@ -209,23 +222,9 @@ NULL DEFAULT 'pending',
                 result_expiry=now + 30 * 86400,
                 credential_digest=credential_digest,
             )
-            if payload.get("upload_id"):
-                upload = db.execute(
-                    "SELECT * FROM uploads WHERE upload_id=%s", (payload["upload_id"],)
-                ).fetchone()
-                if (
-                    not upload
-                    or upload["tenant_id"] != ctx["tenant_id"]
-                    or upload["owner_subject_id"] != ctx["subject_id"]
-                    or upload["company_id"] != payload["company_id"]
-                ):
-                    raise ServiceError(404, "not_found")
-                if upload["state"] != "validated" or upload["expires_at"] <= now:
-                    raise ServiceError(409, "upload_unavailable")
-                db.execute(
-                    "UPDATE uploads SET state='reserved' WHERE upload_id=%s",
-                    (payload["upload_id"],),
-                )
+            admission = self.admissions.get(payload["kind"])
+            if admission:
+                admission(db, ctx, payload)
             keys = ",".join(row)
             db.execute(
                 f"INSERT INTO requests({keys}) VALUES({','.join('%s' for _ in row)})",
@@ -296,18 +295,17 @@ NULL DEFAULT 'pending',
             job["stage"] = name
             self.event(db, job, "running")
 
+    def receipt_payload(self, job):
+        payload = json.loads(job["payload"])
+        keep = self.receipt_fields.get(job["kind"], ("company_id", "kind"))
+        return json.dumps({key: value for key, value in payload.items() if key in keep})
+
     def finish(self, job, state, result=None, error_code=None):
         if state not in TERMINAL:
             raise ValueError("invalid terminal state")
         with self.connect() as db:
             now = time.time()
-            receipt_payload = json.dumps(
-                {
-                    k: v
-                    for k, v in json.loads(job["payload"]).items()
-                    if k in ("company_id", "kind", "upload_id", "sale_order_id")
-                }
-            )
+            receipt_payload = self.receipt_payload(job)
             count = db.execute(
                 (
                     "UPDATE requests SET "
@@ -345,13 +343,7 @@ NULL DEFAULT 'pending',
                 "SELECT * FROM requests WHERE state='running'"
             ).fetchall():
                 job = dict(row)
-                receipt_payload = json.dumps(
-                    {
-                        k: v
-                        for k, v in json.loads(job["payload"]).items()
-                        if k in ("company_id", "kind", "upload_id", "sale_order_id")
-                    }
-                )
+                receipt_payload = self.receipt_payload(job)
                 db.execute(
                     (
                         "UPDATE requests SET "

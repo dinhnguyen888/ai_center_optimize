@@ -7,7 +7,7 @@ from fastapi import APIRouter
 from pydantic import Field
 
 from ceca_center.routes.common import Input
-from ceca_center.services.tools.training_samples import redact
+from ceca_center.core.redaction import redact
 from ceca_center.auth import require
 from ceca_center.models.schemas import ServiceError
 from ceca_center.routes.common import authenticated

@@ -1,8 +1,0 @@
-unsloth==2026.12.8
-unsloth-zoo==2026.12.6
-trl==1.19.0
-transformers==5.18.0
-datasets==4.7.0
-fsspec==2026.2.0
-gcsfs==2026.2.0
-pydantic==2.14.4

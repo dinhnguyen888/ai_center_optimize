@@ -102,6 +102,8 @@ class Provider:
                                 yield delta
                     if not done or not total:
                         raise ServiceError(502, "provider_stream_incomplete")
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise ServiceError(503, "provider_not_connected") from None
         except (
             httpx.HTTPError,
             ValueError,

@@ -1,4 +1,4 @@
-"""FastAPI composition root. No Odoo, Codex CLI, routing artifact or local model required."""
+"""FastAPI composition root for CECA and its enabled addons."""
 
 from contextlib import asynccontextmanager
 
@@ -11,9 +11,9 @@ from ceca_center.routes import docs, common
 from ceca_center.core.registry import Registry, resolve
 from ceca_center.runtime import boundary, login
 from ceca_center.runtime.identity import Identity
-from ceca_center.services.orchestration.audit import Audit
-from ceca_center.services.orchestration.streaming import Streams
-from ceca_center.services.orchestration.worker import Worker
+from ceca_center.core.orchestration.audit import Audit
+from ceca_center.core.orchestration.streaming import Streams
+from ceca_center.core.orchestration.worker import Worker
 
 
 def create_app(settings, *, overrides=None, store=None, selection=None):

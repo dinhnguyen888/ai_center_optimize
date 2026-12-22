@@ -1,5 +1,11 @@
 # CECA Center
 
+[Vận hành VPS · doctor, backup, restore và deploy](VPS.md) — chạy CLI trên host từ thư mục chứa compose.yaml.
+
+[Điều phối nhiều agent, định tuyến provider, hạn mức và đánh giá hồi quy](AGENT_OPERATIONS.md)
+
+**[Open WebUI cô lập trên Docker](OPEN_WEBUI.md)** là giao diện web ưu tiên tại [127.0.0.1:3100](http://127.0.0.1:3100). Dùng SQLite riêng, chỉ gọi gateway chat của CECA.
+
 **[Bàn giao dự án · Hướng phát triển, tiến độ và việc tiếp theo](HANDOFF.md)**
 
 [Provider, agent, tool và nâng cấp từ ai_center](AI_FRAMEWORK.md)
@@ -66,18 +72,16 @@ ceca_center/
     identity.py           Google identities, memberships, opaque sessions, shared limits
     login.py              OIDC login, session, logout and tenant switch
     boundary.py           Authentication, CSRF, real body limits, CORS and host checks
-    import_knowledge.py   Licensed Markdown corpus importer
   addons/
     ai_base/              Capability catalog and configured provider
     chat/                 Conversations, durable leases, graph and API
-    knowledge/            Document API, ingestion handler and lexical retrieval
-    datasets/             Training tables and dataset review
+    knowledge/            Document API, Markdown importer, ingestion and RAG
+    datasets/             Review API, spreadsheets, decision schemas and release templates
     feedback/             Consent and feedback export
     prompts/              Prompt rendering
   models/                 Shared PostgreSQL queue, migrations and audit outbox
-  services/rag/           Versioned Markdown, lexical retrieval and optional Qdrant
-  integrations/odoo/      Explicit compatibility application; not mounted by default
-  services/               Retained dataset review, provider and Odoo tool components
+  core/orchestration/     Shared worker, audit and event streams
+  core/redaction.py       Sensitive data filtering for feedback and datasets
 custom_addons/            Customer features including study_grade inheritance example
 examples/knowledge/       Small explicitly labeled corpus fixture, not a production dataset
 tests/                    Isolated authentication, RAG, streaming and provider tests
@@ -159,7 +163,7 @@ The default RAG path uses durable PostgreSQL full-text search with permission fi
 Import a local corpus with explicit provenance:
 
 ```bash
-python -m ceca_center.runtime.import_knowledge --url http://localhost:8000 \
+python -m ceca_center.addons.knowledge.import_knowledge --url http://localhost:8000 \
   --key-file /tmp/ceca-center-dev/operator.key \
   --manifest examples/knowledge/manifest.json --workspace default --wait
 ```
@@ -168,7 +172,7 @@ The bundled corpus is one CC0 smoke-test example, **not** a validated education/
 
 PUT `/api/v1/turns/{turn_id}/feedback` records `rating`, optional `correction` and `consent` (default false). `AI_COLLECT_SAMPLES=true`, `sample_collect`, and per-turn consent are all required for collection. Authorized `/api/v1/feedback/export` emits pending, redacted candidates with a provider-independent schema; corrections are not automatically approved. Revoking consent removes that turn from subsequent exports. Exported copies cannot be recalled.
 
-The existing Excel review/versioned router/Qwen dataset-release APIs remain as specialized facilities, documented in [ODOO.md](ODOO.md). No route automatically trains or promotes a model.
+The existing Excel review/versioned router/Qwen dataset-release APIs remain as specialized facilities, described in the [archived dataset notes](ODOO.md). No route automatically trains or promotes a model.
 
 ## Deployment and checks
 
@@ -191,11 +195,26 @@ The container runs as a non-root user, exposes the API on host loopback port 800
 ```bash
 export AI_TEST_DATABASE_URL='dbname=ceca_center_test'  # dedicated test database with CREATE privilege
 python -m unittest discover -s tests -v
-python -m compileall -q ceca_center finetune odoo_addons
+python -m compileall -q ceca_center custom_addons
 ```
 
 The PostgreSQL queue/worker deployment is **single-node, one API worker**. Multiple machines require a different shared database/job infrastructure; Redis/HA and external security/load review are not claimed here. Readiness checks local persistence and provider configuration, not a successful remote inference. Google credentials and a live model/Qdrant are operator-supplied services.
 
-Odoo remains an opt-in compatibility deployment: install `ceca_center/requirements-odoo.txt` and explicitly set `AI_PROFILE=odoo`. Existing production env files need that variable before upgrading.
+The Markdown importer moved to `python -m ceca_center.addons.knowledge.import_knowledge`. Update scripts that use the former runtime path. See [addon ownership and migration notes](ADDONS.md#phạm-vi-addon).
+
+CECA supports only `AI_PROFILE=generic` (default). Legacy ERP deployments must use a separate database and credentials. Customer-specific capabilities belong in `custom_addons/`.
 
 Architecture reference: [fastapi-ai-starter](https://github.com/NotBeBarnon/fastapi-ai-starter).
+
+Kiểm tra dependency kiến trúc không cần PostgreSQL: `python -m ceca_center.core.architecture`. Kiểm tra này cũng nằm trong tests/test_addon_boundaries.py.
+
+Deployment settings are declared by their owning addons through manifest `settings`
+and literal `__settings__.py` files. Existing `Settings(...)`, `dataclasses.replace`
+and `AI_*` environment names remain supported. See [configuration and persistence contracts](ADDONS.md#cấu-hình-triển-khai-do-addon-khai-báo--p41).
+Knowledge owns upload reservation, request source references and provenance; enqueue
+and provenance now commit atomically, using the existing tables. No data copy is required.
+
+For WSL development, keep the Windows `.venv` separate. Create a unique Linux
+environment under `/tmp` and use `UV_PROJECT_ENVIRONMENT` plus `uv run --no-project
+--python /tmp/<environment>/bin/python ...`. Never run project-mode uv in this checkout
+from WSL. Tests require a temporary isolated PostgreSQL database, not the serving database.

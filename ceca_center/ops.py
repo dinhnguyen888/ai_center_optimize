@@ -29,6 +29,9 @@ def main(argv=None):
     parser.add_argument("--workspace", default="default")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("worker")
+    evaluation = commands.add_parser("eval")
+    evaluation.add_argument("mode", choices=["run", "history", "compare"])
+    evaluation.add_argument("suite")
     commands.add_parser("metrics").add_argument("--hours", type=int, default=24)
     commands.add_parser("list")
     start = commands.add_parser("start")
@@ -56,7 +59,16 @@ def main(argv=None):
         ctx = registry.identity.authenticate("Bearer " + args.key_file.read_text(encoding="utf8").strip())
         env = registry.env(ctx, args.workspace)
         catalog = getattr(registry, "ai", None)
-        if args.action == "secret":
+        if args.action == "eval":
+            if not catalog:
+                parser.error("enable ai_base")
+            if args.mode == "history":
+                result = catalog.evaluations.history(env, args.suite)
+            elif args.mode == "compare":
+                result = catalog.evaluations.compare(env, args.suite)
+            else:
+                result = asyncio.run(catalog.evaluations.run(env, args.suite))
+        elif args.action == "secret":
             value = None
             if args.operation == "set":
                 from getpass import getpass
@@ -84,6 +96,8 @@ def main(argv=None):
                 result = engine.manage(env, args.id, args.action, getattr(args, "revision", None),
                                        json.load(sys.stdin) if args.action == "reconcile" else None)
         print(json.dumps(result, ensure_ascii=False, default=str))
+        if args.action == "eval" and args.mode == "run" and result["passed"] != result["total"]:
+            raise SystemExit(1)
     except ServiceError as exc:
         parser.error(exc.code)
     except json.JSONDecodeError:

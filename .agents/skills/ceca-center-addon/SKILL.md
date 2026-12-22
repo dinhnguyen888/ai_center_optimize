@@ -5,7 +5,33 @@ description: Phát triển và kiểm thử CECA Center, gồm CLI ceca, TUI Tex
 
 # Phát triển CECA Center
 
+## VPS và phục hồi P3.6
+
+Không chạy Docker hoặc kiểm thử container trên máy phát triển của người dùng. Các bước Docker dưới đây dành cho staging.
+
+Đọc [VPS.md](../../../VPS.md), [Open WebUI](../../../OPEN_WEBUI.md) và [CLI host](../../../ceca_center/deployment.py). Xác định project, COMPOSE_FILE, đường dẫn dữ liệu và đích backup trước khi thay đổi. Không in docker compose config có bí mật. Dùng config --quiet. Không mount socket Docker vào API. Chỉ dùng image WebUI chính thức v0.14.3-slim đúng digest và volume riêng cho tag này. Không mở Internet, không nhập DB từ phiên bản mới hơn.
+
+Chạy python tests/compose_smoke.py trên Docker thử nghiệm để cài mới và phục hồi sang project trống. Kiểm cả bản ghi PostgreSQL và file Unicode. Chỉ xóa volume do script thử nghiệm vừa tạo. Không restore tại chỗ, không chạy migration trên bản thật để thử. Báo riêng tình trạng live, ready và xác minh provider thật. Sao lưu riêng secret, cấu hình, WebUI và dịch vụ ngoài.
+
+## Điều phối, ngân sách và đánh giá
+
+Đọc [AGENT_OPERATIONS.md](../../../AGENT_OPERATIONS.md) và [study_review](../../../custom_addons/study_review/__init__.py) trước khi thay đổi agent, routing hoặc evaluation.
+
+1. Đăng ký agent trước flow. Đặt tên agent cố định bên server, khai báo inputs tối thiểu, map_inputs thuần và result_schema Pydantic. Giới hạn max_steps, max_tokens và max_microusd. Test restart, thu hồi quyền giữa bước và kết quả sai schema. Không tự gửi lại thao tác uncertain.
+2. Dùng ChatGraph để giữ kiểm tra quyền, metrics và ngân sách. Chỉ bật provider dự phòng được phép nhận dữ liệu. Không fallback khi có delta, timeout đọc, lỗi HTTP hoặc mơ hồ về trạng thái gửi. Thử hai lượt giữ chỗ đồng thời, usage thiếu, giá thiếu và tenant khác nhau. Mỗi cột tổng hợp SQL cần alias riêng vì Store dùng dict.
+3. Khai báo Case trong addon. Tách vai trò ai_evaluator, dùng dữ liệu tổng hợp với provider giả lập trong CI. Kiểm tra run, history và compare, không ghi dữ liệu nhạy cảm vào báo cáo. Muốn chạy model thật phải xác minh workspace, quyền và ngân sách.
+
+## Core P3.5.2–P3.5.4
+
+- Đọc [metadata và Rule](../../../ORM_SECURITY_AI.md) và [lifecycle](../../../ADDONS.md#cli). Dùng fields_get theo env hiện hành. Không dùng declarations hoặc registry.models để trả schema cho client. Test ẩn trường, phụ thuộc computed và quan hệ theo quyền.
+- Dùng Rule và Domain từ ceca_center.orm trên model gốc. Quy tắc chung AND, nhóm phù hợp OR. Không có nhóm khớp thì chỉ còn quy tắc chung và phạm vi mặc định. Giới hạn quyền cấp model bằng _acl. Test cả trước và sau write, create rollback, unlink, liên kết và truy vấn có OR.
+- Khi thay đổi cache, test atomic lồng và rollback, không cache quyền. Khi đổi lifecycle, test phụ thuộc tối thiểu, preflight toàn plan, pre/post/end, rollback lịch sử và khởi động lại. Dùng ceca addons history --json để kiểm tra script đã commit. Không tự chạy upgrade trên dữ liệu khách.
+
+Khi cần kiểm tra dữ liệu cùng bản ghi, xem mục Ràng buộc dữ liệu trong [ORM](../../../ORM_SECURITY_AI.md). Khai báo _constraints trên model gốc bằng hàm thuần đồng bộ. Test create, write một phần, rollback trong atomic lồng và bản ghi ngoài quyền. Không thay thế unique index bằng truy vấn kiểm tra trước khi ghi.
+
 ## CECA CLI, Textual và tích hợp ngoài
+
+Với bảng tương tác, dùng [RecordList và ConfirmForm](../../../ceca_center/tui_views.py) theo [TERMINAL.md](../../../TERMINAL.md). Không tải toàn bộ bản ghi rồi phân trang phía giao diện. Dùng load(term, state, limit, offset) với thứ tự ổn định, kiểm quyền mỗi lần tải và mỗi lần lưu. Chạy test_terminal_lists với extra tui để kiểm tra màn hình 48×18, phím tắt, hủy form, 日本語 và thu hồi quyền.
 
 Đọc [TERMINAL.md](../../../TERMINAL.md) trước khi sửa CLI, menu, provider hoặc workflow. Cài extra tui trong môi trường test. Giữ CLI thuần và backend hoạt động khi thiếu Textual.
 
@@ -32,7 +58,7 @@ description: Phát triển và kiểm thử CECA Center, gồm CLI ceca, TUI Tex
 3. Với tool ghi, dùng schema chặt, role, ORM và write=True. Tăng version khi thay đổi nghiệp vụ. Tách preview và xác nhận sau thao tác của người dùng. Không cho model xác nhận. Chỉ ghi PostgreSQL cùng transaction. Test đổi payload, đổi actor, hết hạn, thu hồi quyền và dùng lại mã.
 4. Chạy bộ test với PostgreSQL riêng. Ghi rõ lần nào dùng model thật, lần nào dùng mock. Khi nâng cấp kiểm tra tên project Compose, CECA_DB_NAME và volume trước khi khởi động.
 
-Đọc [ADDONS.md](../../../ADDONS.md) và manifest của chức năng gần nhất. Kiểm tra git status trước khi sửa. Với yêu cầu viết module cài vào ERP, chuyển sang hướng dẫn Odoo ở [ODOO.md](../../../ODOO.md).
+Đọc [ADDONS.md](../../../ADDONS.md) và manifest của chức năng gần nhất. Kiểm tra git status trước khi sửa. CECA chỉ hỗ trợ `AI_PROFILE=generic`. Odoo 19 là nguồn tham khảo kiến trúc. ODOO.md là tài liệu lưu trữ. Không khôi phục profile ERP, MCP cũ hoặc endpoint /api/v1/ai/invoke khi thêm tính năng. Dùng manifest trong custom_addons, lấy danh tính từ request.state.context và kiểm tra quyền ở server. Chạy tests/test_generic_profile.py để kiểm tra các giới hạn này.
 
 ## Quyết định phạm vi
 
@@ -94,3 +120,33 @@ git diff --check
 - Test lifecycle bằng TestClient trong with. Nếu thêm job, kiểm tra quyền bị thu hồi sau khi xếp hàng, handler lỗi và cleanup. Khi sửa loader, kiểm tra thiếu dependency, vòng lặp và đóng tài nguyên ngược thứ tự.
 - Khi thay Docker, chạy docker compose config --quiet với .env và runtime.env thử nghiệm. Không in secret. Ghi rõ đã xác minh cấu hình, build hay thực sự chạy container.
 - Cập nhật ADDONS.md khi đổi hợp đồng addon. Báo lại danh sách addon cần bật, lệnh triển khai, ảnh hưởng dữ liệu, kết quả test và giới hạn chưa xác minh.
+
+## Kiểm tra ranh giới addon
+
+1. Đọc [bản đồ addon](../../../ADDONS.md#phạm-vi-addon). Tìm nơi đăng ký handler và kiểm tra depends trong __manifest__.py trước khi thêm import. Đặt route, schema, thuật toán và tài nguyên cạnh addon sở hữu. Không tạo lại ceca_center/services.
+2. Worker, audit và streaming thuộc core/orchestration. Đăng ký job qua registry. Không import addon từ core. Dùng core.redaction.redact khi chia sẻ dữ liệu có thể chứa bí mật.
+3. RAG, embedding, Qdrant và nhập Markdown thuộc knowledge. Review Excel, hợp đồng phát hành và template thuộc datasets. Khi đổi template hoặc schema, kiểm tra mã băm trên bản mới và giữ dữ liệu phát hành trước đó.
+4. Chạy `python -m unittest discover -s tests -p test_addon_boundaries.py`. Kiểm tra import trong tiến trình mới vì sys.modules có thể che phụ thuộc thiếu. Thử feedback khi thiếu datasets và kiểm tra các file templates trong wheel. Chạy thêm test_runtime và test_lifecycle với PostgreSQL thử nghiệm riêng trên Linux.
+
+Khi đổi import giữa addon, chạy `python -m ceca_center.core.architecture`. Công cụ AST yêu cầu depends trực tiếp, xử lý import tương đối và chặn core import addon; không thay thế kiểm tra import động và registry.
+
+## Cấu hình và persistence P4
+
+- Cấu hình triển khai thuộc addon: đặt `settings: '__settings__.py'` trong manifest,
+  dùng literal fields/type/default/min/max/secret/url và paired theo ADDONS.md. Không
+  thêm field nghiệp vụ vào CoreSettings. Tên mới có tiền tố addon, không trùng core
+  hoặc addon khác. Giữ tên AI_* cũ khi chuyển cấu hình. Secret phải có secret=True,
+  không ghi giá trị thật. Catalog đọc mọi khai báo trên đĩa nhưng không import addon.
+- SQL cần khóa bảng cũ thuộc repository addon; các model mới dùng ceca_center.orm.
+  Xem knowledge/repository.py và knowledge/rag/uploads.py. Hook `registry.job(admit=...)`
+  nhận db, ctx, payload, chạy cùng transaction enqueue và không chạy lại khi replay.
+  Kiểm tenant, workspace, owner, role và thời hạn tại repository. Không commit hoặc
+  làm I/O ngoài DB trong hook. Khai báo receipt_fields tối thiểu để cleanup sau restart.
+- Chạy test_addon_settings, test_knowledge_persistence, test_addon_boundaries và suite
+  PostgreSQL riêng. Test lỗi provenance rollback queue/audit/reservation, hai lượt
+  giữ chỗ đồng thời và core rỗng không tạo bảng knowledge. Kiểm wheel có declarations
+  và templates. Không đổi schema hoặc tạo bảng song song chỉ để chuyển chủ sở hữu.
+- Trên Windows dùng `.venv/Scripts/python.exe`. Trên WSL dùng môi trường `/tmp` riêng,
+  đặt UV_PROJECT_ENVIRONMENT và `uv run --no-project --python /tmp/.../bin/python`.
+  Không để uv project-mode từ WSL thay thế .venv Windows; cho phép tải dependency
+  thiếu qua mạng khi người dùng đã cho phép. Không chạy Docker trong phiên này.

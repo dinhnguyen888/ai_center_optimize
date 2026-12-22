@@ -73,7 +73,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--json", action="store_true")
     sub = parser.add_subparsers(dest="command")
-    for op in ("plan", "status", "list", "upgrade", "use-env"):
+    for op in ("plan", "status", "list", "upgrade", "use-env", "history"):
         sub.add_parser(op)
     for op in ("install", "uninstall"):
         sub.add_parser(op).add_argument("names", nargs="+")
@@ -96,6 +96,13 @@ def main(argv=None):
         elif args.command in (None, "plan"):
             for name in resolve(os.getenv("AI_ADDONS", Settings().addons)):
                 emit(name)
+        elif args.command == "history":
+            import psycopg
+            with psycopg.connect(os.environ["AI_DATABASE_URL"]) as db:
+                if db.execute("SELECT to_regclass('ai_migration_history')").fetchone()[0]:
+                    for row in db.execute("""SELECT addon,previous_version,version,script,applied_at
+                            FROM ai_migration_history ORDER BY id DESC LIMIT 100"""):
+                        emit(*row)
         elif args.command == "status":
             import psycopg
             with psycopg.connect(os.environ["AI_DATABASE_URL"]) as db:

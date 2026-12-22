@@ -1,6 +1,11 @@
+from ceca_center.tui_views import RecordList
+
+
 def summary(env):
-    return [{"ID": r["id"], "Flow": r["flow"], "Bước": r["step"], "Trạng thái": r["state"]}
-            for r in env.registry.ai.workflows.manage(env)]
+    return RecordList("Workflow", {"state": "Trạng thái", "flow": "Flow", "step": "Bước", "id": "ID"},
+                      lambda *args: env.registry.ai.workflows.search(env, *args),
+                      filters=("waiting", "failed", "uncertain", "queued", "running",
+                               "dispatching", "succeeded", "rejected"))
 
 
 def register_tui(ui):

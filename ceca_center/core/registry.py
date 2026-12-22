@@ -19,6 +19,7 @@ def resolve(selection, paths=None):
             packages[name] = (f"{package}.{name}", file)
     plan = {}
     visiting = []
+    versions = {}
 
     def visit(name):
         if name in plan:
@@ -36,6 +37,14 @@ def resolve(selection, paths=None):
         visiting.append(name)
         for dep in deps:
             visit(dep)
+        from ceca_center.core.lifecycle import version
+        minimum = manifest.get("depends_min", {})
+        if not isinstance(minimum, dict) or not minimum.keys() <= set(deps):
+            raise ValueError(f"Invalid depends_min: {name}")
+        for dep, required in minimum.items():
+            if version(versions[dep]) < version(required):
+                raise ValueError(f"{name} requires {dep} >= {required}, found {versions[dep]}")
+        versions[name] = manifest.get("version")
         visiting.pop()
         plan[name] = package
 
@@ -57,6 +66,8 @@ class Registry:
         self.services = {}
         self.jobs = {}
         self.job_roles = {}
+        self.admissions = {}
+        self.receipt_fields = {}
         self._owners = {}
         self._current = None
         self._depends = ()
@@ -118,11 +129,20 @@ class Registry:
         return Environment(self, self.store, self.identity, ctx["credential_digest"],
                            ctx["tenant_id"], ctx["subject_id"], workspace)
 
-    def job(self, kind, handler, cleanup=None, *, role="service_user"):
+    def job(self, kind, handler, cleanup=None, *, role="service_user", admit=None,
+            receipt_fields=("company_id", "kind")):
         if kind in self.jobs:
             raise ValueError(f"Duplicate job: {kind}")
+        if admit is not None and not callable(admit):
+            raise TypeError("Job admission must be callable")
+        if (not isinstance(receipt_fields, tuple)
+                or not all(isinstance(key, str) and key for key in receipt_fields)):
+            raise TypeError("Receipt fields must be a tuple of field names")
         self.jobs[kind] = (handler, cleanup)
         self.job_roles[kind] = role
+        self.receipt_fields[kind] = receipt_fields
+        if admit is not None:
+            self.admissions[kind] = admit
 
     def provide(self, key, value):
         if key in self.services:
@@ -164,6 +184,8 @@ class Registry:
         from ceca_center.core.secrets import Secrets
 
         self.store = app.state.store
+        self.store.admissions = self.admissions
+        self.store.receipt_fields = self.receipt_fields
         self.config = Parameters(self.store)
         self.secrets = Secrets(self.store)
         self.identity = getattr(app.state, "registry", None)

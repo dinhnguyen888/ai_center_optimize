@@ -125,6 +125,7 @@ class Relations:
         link = link_name(self.table_name, key)
         with self.env.store.atomic() as db:
             scope, _ = self._access("write")
+            self._check_rules(db, "write", record_id)
             scope["id"] = record_id
             if not db.execute(sql.SQL("SELECT 1 FROM {} WHERE {} FOR UPDATE").format(
                     self.table, self._where(scope)), tuple(scope.values())).fetchone():

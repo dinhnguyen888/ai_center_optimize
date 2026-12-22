@@ -15,7 +15,7 @@ from langgraph.graph import END, START, StateGraph
 from starlette.concurrency import run_in_threadpool
 
 from ceca_center.models.schemas import ServiceError
-from ceca_center.services.rag.vector_store import Vectors
+from ceca_center.addons.knowledge.rag.vector_store import Vectors
 
 
 class ChatState(TypedDict, total=False):
@@ -154,13 +154,27 @@ class ChatGraph:
         provider = state.get("provider", "chat.default")
         if provider == "chat.default":
             provider = catalog.chat_provider
-        model = await run_in_threadpool(catalog.provider_models[provider], env)
-        async with catalog.metrics.measure(env, provider, model,
-                                           state.get("agent_name", "chat")):
-            return await self.generate_stream(env, state, messages, answer, writer)
+        agent = state.get("agent_name", "chat")
+        routes = catalog.router.routes(agent, provider)
+        for index, name in enumerate(routes):
+            model = await run_in_threadpool(catalog.provider_models[name], env)
+            key = await run_in_threadpool(catalog.router.reserve, env, agent, name, messages)
+            counts = [None, None]
+            try:
+                async with catalog.metrics.measure(env, name, model, agent) as counts:
+                    return await self.generate_stream(env, state, messages, answer, writer, name)
+            except ServiceError as exc:
+                if answer or exc.code not in ("provider_not_connected", "provider_not_configured"):
+                    raise
+                counts = [0, 0]
+                if index == len(routes) - 1:
+                    raise
+            finally:
+                if key:
+                    await run_in_threadpool(catalog.router.settle, key, name, counts)
 
-    async def generate_stream(self, env, state, messages, answer, writer):
-        stream = await self.registry.ai.call(env, "provider", state.get("provider", "chat.default"),
+    async def generate_stream(self, env, state, messages, answer, writer, provider):
+        stream = await self.registry.ai.call(env, "provider", provider,
                                              {"messages": messages})
         async for token in stream:
             # Re-check session/membership and document grants before every emitted delta.

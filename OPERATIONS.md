@@ -1,5 +1,7 @@
 # CECA Center qua CLI
 
+[Điều phối nhiều agent, định tuyến provider, hạn mức và đánh giá hồi quy](AGENT_OPERATIONS.md)
+
 Xem [giao diện terminal](TERMINAL.md) để dùng lệnh ceca, quản lý model và khóa theo workspace. Từ workflow 1.1, giới hạn transaction bên dưới áp dụng cho bước đồng bộ. Gọi mạng phải dùng External tách khỏi transaction, có mã thao tác và bước đối soát riêng.
 
 Dùng Linux hoặc WSL, profile generic, PostgreSQL và cùng cấu hình, mã nguồn, AI_DATA_DIR cho mọi tiến trình. CLI cục bộ chỉ dành cho người vận hành tin cậy có quyền trên VPS. Lệnh tạo app và đồng bộ addon như lúc khởi động. Không cấp tài khoản shell hay mật khẩu DB cho khách để chạy CLI.

@@ -5,15 +5,59 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter
 from pydantic import Field
 
-from ceca_center.routes import documents as document_routes, requests
+from . import documents as document_routes, requests
 from ceca_center.routes.common import Input, NewConversation
-from ceca_center.services.orchestration.worker import check_resources
-from ceca_center.services.rag.documents import Documents
-from ceca_center.services.rag.uploads import Uploads
+from ceca_center.core.orchestration.worker import check_resources
+from ceca_center.addons.knowledge.rag.documents import Documents
+from ceca_center.addons.knowledge.rag.uploads import Uploads
 from ceca_center.auth import require
-from ceca_center.models.schemas import ServiceError
 from ceca_center.routes.common import authenticated
 from ceca_center import orm
+
+
+class Provenance(orm.Model):
+    _name = "knowledge.provenance"
+    _acl = {"service_user": {"read"}}
+    _workspace_rules = {"service_user": {"read"}}
+    _view = """SELECT document_id AS id, tenant_id, tenant_id AS workspace_id,
+        tenant_id AS owner_id, document_id, source, license FROM knowledge_provenance"""
+    document_id = orm.Field()
+    source = orm.Field(required=True)
+    license = orm.Field(required=False)
+
+
+class ProvenanceWrite(orm.Model):
+    _name = "knowledge.provenance_write"
+    _acl = _workspace_rules = {"document_admin": {"create"}}
+    document_id = orm.Field(required=True)
+    source = orm.Field(required=True)
+    license = orm.Field(required=False)
+
+    @classmethod
+    def _prepare_create(cls, env, db, values):
+        values = dict(values)
+        document_id = values.pop("document_id")
+        db.execute(
+            "INSERT INTO knowledge_provenance VALUES(%s,%s,%s,%s) "
+            "ON CONFLICT(document_id) DO NOTHING",
+            (document_id, env.tenant, values["source"], values["license"]),
+        )
+        values["id"] = document_id
+        values["document_id"] = document_id
+        return values
+
+
+class RequestSource(orm.Model):
+    _name = "knowledge.request_source"
+    _acl = _workspace_rules = {"service_user": {"read"}}
+    _view = """SELECT request_pk || ':' || document_id || ':' || version_id || ':' || location AS id,
+        r.tenant_id, 'default' AS workspace_id, r.subject_id AS owner_id,
+        s.request_pk, s.document_id, s.version_id, s.location
+        FROM request_sources s JOIN requests r USING (request_pk)"""
+    request_pk = orm.Field(required=True)
+    document_id = orm.Field(required=True)
+    version_id = orm.Field(required=True)
+    location = orm.Field(required=True)
 
 
 class Document(orm.Model):
@@ -50,12 +94,30 @@ class KnowledgeInput(NewConversation):
 def register(app, registry):
     routes = APIRouter(tags=["knowledge"])
     store = app.state.store
+    with store.connect() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS knowledge_provenance(
+                document_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL,
+                source TEXT NOT NULL, license TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS request_sources (
+                request_pk TEXT NOT NULL REFERENCES requests(request_pk) ON DELETE CASCADE,
+                document_id TEXT NOT NULL, version_id TEXT NOT NULL, location TEXT NOT NULL,
+                PRIMARY KEY(request_pk,document_id,version_id,location));
+        """)
     uploads = Uploads(store)
     settings, engine = registry.service("ai_base.provider")("knowledge")
     registry.health_checks["retrieval"] = lambda: "hybrid" if settings.qdrant_url else "lexical"
     documents = Documents(store, uploads, engine)
     app.state.uploads = uploads
     app.state.documents = documents
+    registry.model(Provenance)
+    registry.model(ProvenanceWrite)
+    registry.model(RequestSource)
+    app.state.knowledge_sources = lambda ctx, workspace, request_pk: bool(
+        registry.env(ctx, workspace)["knowledge.request_source"].search(
+            [("request_pk", "=", request_pk)], limit=1
+        )
+    )
     registry.provide("knowledge.citations_allowed", documents.citations_allowed)
 
     def retrieve(env, args):
@@ -73,15 +135,10 @@ def register(app, registry):
         if upload_id:
             uploads.consume(upload_id)
 
-    registry.job("ingest", ingest, consume, role="document_admin")
-    with store.connect() as db:
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS knowledge_provenance(document_id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,source TEXT NOT NULL,license TEXT NOT NULL)"
-        )
+    registry.job("ingest", ingest, consume, role="document_admin", admit=uploads.reserve,
+                 receipt_fields=("company_id", "kind", "upload_id"))
     registry.model(Document)
-    receipt = requests.build_router(app)
-    receipt.routes[:] = [r for r in receipt.routes if r.path != "/api/v1/ai/invoke"]
-    app.include_router(receipt)
+    app.include_router(requests.build_router(app))
     app.include_router(document_routes.build_router(app))
 
     @routes.post("/api/v1/knowledge", status_code=202)
@@ -109,16 +166,11 @@ def register(app, registry):
                     ],
                 },
             )
-            row = store.admit(ctx, payload, ctx["credential_digest"])
-            with store.connect() as db:
-                db.execute(
-                    "INSERT INTO knowledge_provenance VALUES(%s,%s,%s,%s)",
-                    (
-                        payload["document_id"],
-                        ctx["tenant_id"],
-                        body.source,
-                        body.license,
-                    ),
+            with store.atomic():
+                row = store.admit(ctx, payload, ctx["credential_digest"])
+                registry.env(ctx, body.workspace_id)["knowledge.provenance_write"].create(
+                    {"document_id": payload["document_id"],
+                     "source": body.source, "license": body.license}
                 )
             return {
                 "document_id": payload["document_id"],

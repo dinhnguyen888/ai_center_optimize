@@ -1,3 +1,5 @@
+> **Tài liệu lưu trữ.** CECA đã gỡ ứng dụng ERP, bridge, MCP và các module Odoo. Các lệnh, cấu hình, API và đường dẫn bên dưới mô tả bản cũ. Xem [README](README.md) để triển khai CECA hiện tại.
+
 # Optional Odoo integration
 
 Role-aware OdooBot assistant with local Qwen, Codex, MCP tools and Markdown RAG.
@@ -23,12 +25,6 @@ ceca_center/
     rag/                Markdown, embeddings and Qdrant
   prompts/              Shared and agent-specific system prompts
   config/               MCP JSON and service configuration examples
-finetune/
-  train_router.py       CPU classifier training
-  qwen/                 Independent Unsloth SFT, Colab notebook and evaluation
-  nightly.py            Checkpointed sample extraction
-  export.py             Extraction CLI
-  nightly-export.sh     Runtime wrapper for scheduled extraction
 ```
 
 ## Request routing
@@ -138,66 +134,10 @@ imports expire after 24 hours. Downloads recheck source permissions and expiry;
 source expiry/deletion triggers release cleanup. Downloaded files cannot be
 revoked by the API.
 
-## Training
-
-### Router: CPU
-
-The local synthetic dataset is stored as CSV under
-`finetune/data/router-synthetic-v1/`: `train_dev.csv` for training and grouped
-development evaluation, and `test.csv` for held-out intent families. These CSVs
-are tracked in Git; the manifest, model artifacts and evaluation outputs stay
-local. `seed_templates.csv` stores the source templates separately;
-train on the expanded question CSV, not the template file.
-
-CSV input requires `question,difficulty,group`, at least 30 rows and all three
-labels in train/dev. Related templates and conversations must share a group.
-
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r ceca_center/requirements.txt
-.venv/bin/python -m finetune.train_router \
-  --data /path/router-labeled.csv \
-  --output /path/router-v1.json
-```
-
-CSV training creates a grouped train/dev split. To preserve a reviewed release's
-existing splits:
-
-```bash
-.venv/bin/python -m finetune.train_router --release /path/router-release \
-  --output /path/router-candidate.json
-```
-
-Artifacts start with `production_approved=false`. Evaluate per-label
-precision/recall, abstention and latency on held-out real questions before use.
-Thirty rows is a validation minimum, not a quality guarantee.
-
-### Qwen tool calling: GPU
-
-Use the separate [Qwen guide](finetune/qwen/README.md),
-[Colab notebook](finetune/qwen/colab.ipynb) and GPU requirements.
-
-```bash
-python -m finetune.qwen.train --data /path/qwen-release \
-  --output /path/qwen-candidate --epochs 1 --max-length 2048 --gguf
-```
-
-The Unsloth trainer uses train/dev, validates release checksums and serving
-contracts, and leaves test data for base/candidate comparison. Router and Qwen
-have separate datasets, trainers and artifacts. No GPU training or automatic
-production promotion has been verified for this version.
-
-The local `.github/workflows/qwen-data.yml` performs CPU checks and packaging
-only. Hidden directories are currently ignored, so the workflow is not published
-by default. Colab/Kaggle GPU automation is not configured. Nightly extraction
-produces pending candidates with checkpoints; it does not approve data or train.
+Offline training has been removed. See the [archived training notes](QWEN_ARCHIVE.md).
 
 ## Source checks
 
 ```bash
-python3 -m compileall -q ceca_center finetune odoo_addons
-python -m finetune.train_router --help
-python -m finetune.qwen.train --help
+python3 -m compileall -q ceca_center odoo_addons
 ```
-
-Generic runtime regression tests are in `tests/`. These legacy source checks do not verify live Odoo, providers, GPU execution or VPS deployment.

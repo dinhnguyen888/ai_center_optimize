@@ -11,6 +11,19 @@ from pg_fixture import isolated_database
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_dependency_minimum(self):
+        for name, manifest in [
+            ("base", dict(version="1.9")),
+            ("demo", dict(version="1.0", depends=["base"], depends_min={"base": "1.10"})),
+        ]:
+            folder = self.root / name
+            folder.mkdir()
+            (folder / "__manifest__.py").write_text(repr(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "requires base"):
+            resolve("demo", {"test": self.root})
+        (self.root / "base" / "__manifest__.py").write_text(repr(dict(version="1.10")), encoding="utf-8")
+        self.assertEqual(list(resolve("demo", {"test": self.root})), ["base", "demo"])
+
     def test_empty_install_has_no_ai_schema(self):
         from dataclasses import replace
         from ceca_center.main import create_app
@@ -75,6 +88,12 @@ class LifecycleTests(unittest.TestCase):
             script(v, stage, f'db.execute("INSERT INTO history(stage) VALUES(%s)", ("{stage}{v}",))')
         boot("1.10")
         boot("1.10")
+        script("1.11", "pre", 'raise AssertionError("pre ran before preflight")')
+        script("1.11", "post", 'invalid syntax here')
+        with self.assertRaises(SyntaxError):
+            boot("1.11")
+        script("1.11", "pre", "pass")
+        script("1.11", "post", "pass")
         script("2.0", "pre", 'db.execute("CREATE TABLE rolled_back(id int)")')
         script("2.0", "end", 'raise RuntimeError("broken migration")')
         with self.assertRaisesRegex(RuntimeError, "broken migration"):
@@ -84,6 +103,8 @@ class LifecycleTests(unittest.TestCase):
         with self.store.connect() as db:
             self.assertEqual(db.execute("SELECT version FROM ai_modules").fetchone()[0], "1.10")
             self.assertIsNone(db.execute("SELECT to_regclass('rolled_back')").fetchone()[0])
+            self.assertEqual([r[0] for r in db.execute("SELECT version FROM ai_migration_history ORDER BY id")],
+                             ["1.2", "1.2", "1.10", "1.2"])
             self.assertEqual([r[0] for r in db.execute("SELECT stage FROM history ORDER BY id")],
                              ["installed", "pre1.2", "post1.2", "post1.10", "end1.2"])
 

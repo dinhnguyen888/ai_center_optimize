@@ -27,6 +27,32 @@ Chỉ cấp shell cho người vận hành tin cậy. Tài khoản OS có quyề
 - `ceca workflow list`, `ceca jobs show ID`, `ceca workflow approve ID --revision 2`, `ceca metrics --hours 24 --json`. jobs là bí danh của workflow, không truy vấn hàng đợi requests cũ. Kết quả ops mặc định là JSON. Dùng giá trị transitions hiện tại cho revision.
 - `ceca scaffold school` tạo addon trong checkout. `ceca clients --help` quản lý danh tính cục bộ. CLI cũ vẫn dùng được.
 
+## Bảng tương tác P3.3
+
+Mở **Học tập / Chủ đề** hoặc **Workflow**. Bảng chiếm toàn màn hình để dùng được trên terminal hẹp. Esc trở về menu.
+
+| Phím | Thao tác |
+|---|---|
+| F3 rồi Enter | Tìm theo tiêu đề chủ đề hoặc tên flow, ID, bước. Xóa nội dung rồi Enter để bỏ tìm kiếm. PostgreSQL hiểu % và _ là ký tự đại diện. |
+| PageUp / PageDown | Chuyển trang, mỗi trang 15 dòng |
+| F4 | Trong Workflow, chuyển lần lượt qua các trạng thái và quay về Tất cả |
+| F5 | Nạp lại dữ liệu, kiểm tra lại quyền |
+| F2 | Tạo chủ đề nếu có service_user. Nhập tối đa 200 ký tự, Enter xem lại rồi Enter xác nhận. Esc hủy. |
+
+Ví dụ tích hợp [RecordList](ceca_center/tui_views.py) trong tui.py của addon:
+
+```python
+from ceca_center.tui_views import RecordList
+
+def topics(env):
+    def load(term, state, limit, offset):
+        domain = [("title", "ilike", f"%{term}%")] if term else []
+        return env["study.topic"].search(domain, limit=limit, offset=offset)
+    return RecordList("Chủ đề", {"title": "Tên", "id": "ID"}, load)
+```
+
+Truy vấn thực thi ngoài luồng giao diện. Trả tối đa limit dòng theo thứ tự ổn định, gồm một dòng dự phòng để xác định còn trang tiếp. Chỉ hiển thị cột khai báo. Tùy chọn filters nhận tuple trạng thái, form nhận bộ ba nhãn, độ dài tối đa và hàm lưu đồng bộ. Hàm lưu phải tự kiểm quyền qua ORM hoặc service. Xem [ví dụ chủ đề](custom_addons/study/tui.py) và [lọc workflow](ceca_center/addons/workflow/tui.py).
+
 ## Hợp đồng addon TUI
 
 Tạo tui.py hoặc tui/__init__.py bên cạnh manifest. Khai báo phụ thuộc sở hữu model và menu cha. Loader duyệt registry.plan theo thứ tự phụ thuộc khi mở TUI. CLI thuần và API không cần import Textual. Khởi động lại TUI sau khi đổi addon hoặc role để dựng lại danh sách. Quyền được kiểm tra lại mỗi lần mở action.

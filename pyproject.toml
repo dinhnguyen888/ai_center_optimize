@@ -14,14 +14,13 @@ ceca = "ceca_center.cli:main"
 
 [project.optional-dependencies]
 tui = ["textual==3.7.1"]
-odoo = ["scikit-learn==1.9.1"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["ceca_center/requirements.txt"]}
 
 [tool.setuptools.packages.find]
-include = ["ceca_center*", "finetune*", "custom_addons*"]
+include = ["ceca_center*", "custom_addons*"]
 
 [tool.setuptools.package-data]
 "*" = ["migrations/*/*.py"]
-ceca_center = ["prompts/*.txt", "config/*"]
+"ceca_center.addons.datasets" = ["templates/*.txt"]

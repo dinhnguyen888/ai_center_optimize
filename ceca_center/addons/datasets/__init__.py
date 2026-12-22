@@ -1,5 +1,4 @@
-from ceca_center.routes import datasets
-from ceca_center.services.tools.training_samples import Samples
+from . import routes
 from .schema import migrate
 from ceca_center.core.orm import Field, Model
 
@@ -17,8 +16,7 @@ class Sample(Model):
 
 def register(app, registry):
     migrate(app.state.store)
-    registry.cleanups.append(Samples(app.state.store).cleanup)
     registry.model(Sample)
-    app.include_router(datasets.build_router(app))
+    app.include_router(routes.build_router(app))
     app.state.datasets.registry = registry
     registry.cleanups.append(app.state.datasets.cleanup)

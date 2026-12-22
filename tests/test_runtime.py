@@ -232,6 +232,116 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(cli("metrics"), [])
         asyncio.run(exercise())
 
+    def test_agent_chain_restart_and_revocation(self):
+        from dataclasses import replace
+        def boot():
+            reg = create_app(replace(self.settings, addons="study_review"), provider=self.provider).state.addons
+            return reg.ai.workflows, reg.env(reg.identity.authenticate("Bearer alice"), "default")
+        engine, env = boot()
+        key = engine.start(env, "study.review_answer", {"question":"日本語"})
+        engine.tick()
+        self.assertEqual(engine.manage(env, key)["step"], "review")
+        engine, env = boot()
+        engine.tick()
+        result = engine.manage(env, key)
+        self.assertEqual(result["state"], "succeeded", result)
+        self.assertIn(result["data"]["draft"]["answer"], self.provider.calls[-1][-1]["content"])
+        self.assertEqual(set(result["data"]["final"]), {"answer"})
+        with env.store.connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM ai_spend WHERE run_id=%s", (key,)).fetchone()[0], 2)
+        key = engine.start(env, "study.review_answer", {"question":"Tiếng Việt"})
+        engine.tick()
+        self.registry[0]["role_ids"] = ["document_admin"]
+        self.settings.registry.write_text(json.dumps(self.registry), encoding="utf8")
+        engine.tick()
+        self.assertEqual(len(self.provider.calls), 3)
+        with env.store.connect() as db:
+            self.assertEqual(db.execute("SELECT error FROM ai_runs WHERE id=%s", (key,)).fetchone()[0],
+                             "access_denied")
+
+    def test_agent_budget_and_eval(self):
+        from dataclasses import replace
+        from ceca_center.addons.ai_base import Case
+        from unittest.mock import patch
+        self.add_key("tester", "tenant-a", "tester", ["service_user", "config_admin", "ai_evaluator"])
+        reg = create_app(replace(self.settings, addons="study_review"), provider=self.provider).state.addons
+        def env(key):
+            return reg.env(reg.identity.authenticate("Bearer " + key), "default")
+        tester = env("tester")
+        suites = reg.ai.evaluations
+        suites.add("demo", [Case("ok", "study.draft", {"question":"private-input"}, ("kết quả",)),
+                            Case("bad", "study.reviewer", {"question":"review"}, ("missing",))])
+        with self.assertRaises(ServiceError):
+            asyncio.run(suites.run(env("reader"), "demo"))
+        report = asyncio.run(suites.run(tester, "demo"))
+        self.assertEqual(report["passed"], 1)
+        self.assertTrue(report["cases"][0]["calls"])
+        self.assertTrue(report["cases"][0]["prompt_hash"])
+        self.assertNotIn("private-input", json.dumps(report))
+        self.assertEqual(suites.history(tester, "demo")[0]["id"], report["id"])
+        with self.assertRaisesRegex(ServiceError, "two_evaluations_required"):
+            suites.compare(tester, "demo")
+        self.provider.failure = True
+        asyncio.run(suites.run(tester, "demo"))
+        with reg.store.connect() as db:
+            db.execute("UPDATE ai_evaluations SET created=now() WHERE suite='demo'")
+        self.assertEqual(suites.compare(tester, "demo")["regressions"], ["ok"])
+        router = reg.ai.router
+        reg.config.set_param(tester, "ai_base.daily_tokens", self.settings.provider_output_tokens + 100)
+        from concurrent.futures import ThreadPoolExecutor
+        def reserve(name):
+            try:
+                return router.reserve(env(name), "study.draft", "chat.default", [])
+            except ServiceError as exc:
+                self.assertEqual(exc.code, "daily_budget_exceeded")
+                return None
+        with ThreadPoolExecutor(2) as pool:
+            reservations = list(pool.map(reserve, ("reader", "tester")))
+        self.assertEqual(reservations.count(None), 1)
+        reservation = next(filter(None, reservations))
+        with self.assertRaisesRegex(ServiceError, "daily_budget_exceeded"):
+            router.reserve(env("reader"), "study.reviewer", "chat.default", [])
+        router.settle(reservation, "chat.default", [3, 5])
+        reg.config.set_param(tester, "ai_base.daily_microusd", 1)
+        engine = reg.ai.workflows
+        key = engine.start(tester, "study.review_answer", {"question": "test"})
+        previous_calls = len(self.provider.calls)
+        engine.tick()
+        self.assertEqual(engine.manage(tester, key)["error"], "budget_price_missing")
+        self.assertEqual(len(self.provider.calls), previous_calls)
+        with self.assertRaisesRegex(ServiceError, "budget_price_missing"):
+            router.reserve(tester, "study.draft", "chat.default", [])
+        with patch.dict("os.environ", {"AI_OPENAI_INPUT_USD_PER_M":"1","AI_OPENAI_OUTPUT_USD_PER_M":"1"}):
+            router.policies["restricted"] = {"daily_microusd": 1}
+            with self.assertRaisesRegex(ServiceError, "daily_budget_exceeded"):
+                router.reserve(env("bob"), "restricted", "openai", [])
+
+    def test_safe_provider_fallback(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        import httpx
+        real = httpx.AsyncClient
+        attempts = []
+        def handle(req):
+            attempts.append(req.url.host)
+            if len(attempts) == 1:
+                raise httpx.ConnectError("unreachable")
+            data = b'data: {"choices":[{"delta":{"content":"OK"}}]}\n\n'
+            if len(attempts) == 2:
+                data += b'data: [DONE]\n\n'
+            return httpx.Response(200, headers={"content-type":"text/event-stream"}, content=data)
+        with patch.dict("os.environ", {"AI_AGENT_POLICIES":'{"chat":{"providers":["openai","ollama"]}}',
+                "AI_OPENAI_MODEL":"first","AI_OPENAI_API_KEY":"fake","AI_OLLAMA_MODEL":"second"}), patch(
+                "ceca_center.addons.ai_base.provider.httpx.AsyncClient",
+                side_effect=lambda **kw: real(transport=httpx.MockTransport(handle), **kw)):
+            app = create_app(replace(self.settings, addons="chat,provider_openai,provider_ollama"))
+            with TestClient(app, base_url="https://testserver") as client:
+                def send():
+                    return client.post("/api/v1/chat", headers=self.h(), json={"question":"test","stream":False})
+                self.assertEqual(send().json()["answer"], "OK")
+                self.assertEqual(send().status_code, 502)
+                self.assertEqual(attempts, ["api.openai.com", "127.0.0.1", "api.openai.com"])
+
     def test_external_steps_and_reconciliation(self):
         from dataclasses import replace
         from ceca_center.addons.workflow import Flow, External
@@ -290,6 +400,50 @@ class RuntimeTests(unittest.TestCase):
             key.write_bytes(Fernet.generate_key())
             with self.assertRaises(ServiceError):
                 reg.secrets.resolve(env("alice"), "chat.api_key")
+
+    def test_terminal_lists(self):
+        from dataclasses import replace
+        try:
+            import textual
+        except ImportError:
+            self.skipTest("install tui extra")
+        from textual.widgets import DataTable, Input
+        from ceca_center.tui import Console
+        reg = create_app(replace(self.settings, addons="study_review")).state.addons
+        env = reg.env(reg.identity.authenticate("Bearer alice"), "default")
+        for i in range(16):
+            env["study.topic"].create({"title": f"topic {i}"})
+        reg.ai.workflows.start(env, "study.propose", {"title": "demo"})
+
+        async def exercise():
+            ui = Console(env, "workflow.list")
+            async with ui.run_test(size=(48, 18)) as pilot:
+                table = ui.screen.query_one(DataTable)
+                self.assertEqual(table.row_count, 1)
+                await pilot.press("f4")
+                self.assertEqual(table.row_count, 0)
+                await pilot.press("escape")
+            ui = Console(env, "study.topics")
+            async with ui.run_test(size=(48, 18)) as pilot:
+                table = ui.screen.query_one(DataTable)
+                self.assertEqual(table.row_count, 15)
+                await pilot.press("pagedown")
+                self.assertEqual(table.row_count, 1)
+                await pilot.press("pageup", "f2")
+                ui.screen.query_one(Input).value = "Học 日本語"
+                await pilot.press("enter", "escape")
+                self.assertFalse(env["study.topic"].search({"title": "Học 日本語"}))
+                await pilot.press("f2")
+                ui.screen.query_one(Input).value = "Học 日本語"
+                await pilot.press("enter", "enter", "f3")
+                ui.screen.query_one(Input).value = "日本語"
+                await pilot.press("enter")
+                self.assertEqual(table.row_count, 1)
+                self.registry[0]["role_ids"] = ["dataset_admin"]
+                self.settings.registry.write_text(json.dumps(self.registry), encoding="utf8")
+                await pilot.press("f5")
+                self.assertEqual(table.row_count, 0)
+        asyncio.run(exercise())
 
     def test_terminal(self):
         from dataclasses import replace
@@ -480,6 +634,40 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(hasattr(minimal.state.addons, "ai"))
         self.assertFalse(hasattr(minimal.state, "chat_graph"))
 
+    def test_field_metadata_and_rules(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from ceca_center.orm import Rule, Domain
+        reg = create_app(replace(self.settings, addons="study")).state.addons
+        def topics(user):
+            return reg.env(reg.identity.authenticate("Bearer " + user), "default")["study.topic"]
+        reader, admin = topics("reader"), topics("alice")
+        with patch.object(reader.model, "_rules", (Rule(Domain("missing", "=", "A")),)):
+            with self.assertRaisesRegex(ValueError, "Invalid rule domain"):
+                reader.model.setup(reg.store)
+        self.assertNotIn("teacher_note", reader.fields_get())
+        self.assertIn("teacher_note", admin.fields_get())
+        self.assertEqual(reader.fields_get(["exercises"], ["relation"]),
+                         {"exercises": {"relation": "study.exercise"}})
+        ids = [reader.create({"title": t}) for t in ("A", "B", "C")]
+        rules = (Rule(Domain("title", "!=", "C")),
+                 Rule(Domain("title", "=", "A"), roles=("service_user",)),
+                 Rule(Domain("title", "in", ["B","C"]), roles=("document_admin",)))
+        with patch.object(reader.model, "_rules", rules):
+            reader.model.setup(reg.store)
+            self.assertEqual([r["title"] for r in reader.search()], ["A"])
+            self.assertEqual({r["title"] for r in admin.search()}, {"A", "B"})
+            with self.assertRaisesRegex(ServiceError, "record_rule"):
+                reader.create({"title":"B"})
+            with self.assertRaisesRegex(ServiceError, "record_rule"):
+                reader.write(ids[0], {"title":"B"})
+            self.assertEqual(reader.read(ids[0])["title"], "A")
+            for method in (reader.read, reader.unlink, reader._check_visible):
+                with self.assertRaisesRegex(ServiceError, "not_found"):
+                    method(ids[1])
+            with self.assertRaisesRegex(ServiceError, "not_found"):
+                reader.set_links(ids[1], "tags", [])
+
     def test_advanced_orm(self):
         from dataclasses import replace
         from ceca_center.core.orm import Domain
@@ -497,10 +685,27 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ServiceError, "not_found"):
             exercises.create(dict(values, topic_id=foreign))
         key = exercises.create(dict(values, topic_id=topic))
+        with self.assertRaisesRegex(ServiceError, "blank_question"):
+            exercises.create(dict(values, topic_id=topic, question="  "))
+        with reader.store.atomic():
+            with self.assertRaisesRegex(ServiceError, "negative_minutes"):
+                exercises.write(key, {"minutes": -1, "question": "changed"})
+            self.assertEqual(exercises.read(key)["question"], "日本語")
+            self.assertEqual(exercises.read(key)["minutes"], 3)
         self.assertEqual(exercises.related(key, "topic_id").mapped("title"), ["Tiếng Việt"])
         records = topics.related(topic, "exercises")
         with self.assertRaisesRegex(ServiceError, "record_in_use"):
             topics.unlink(topic)
+        self.assertEqual(records.mapped("seconds"), [180])
+        with reader.store.atomic():
+            with self.assertRaises(RuntimeError):
+                with reader.store.atomic():
+                    exercises.write(key, {"minutes": 9})
+                    self.assertEqual(records.mapped("seconds"), [540])
+                    raise RuntimeError()
+            self.assertFalse(reader._cache)
+            self.assertEqual(records.mapped("seconds"), [180])
+        self.assertFalse(reader._cache)
         self.assertEqual(records.mapped("seconds"), [180])
         self.assertTrue(reader._cache)
         records.write({"minutes": 5})

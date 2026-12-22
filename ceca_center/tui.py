@@ -137,6 +137,7 @@ class Console(App):
         try:
             data = await asyncio.to_thread(self.menus.open, self.current_key)
             if isinstance(data, Screen):
+                view.update("Nhấn Enter để mở lại.")
                 self.push_screen(data)
             elif callable(data):
                 view.update("Đặt câu hỏi để bắt đầu.")
