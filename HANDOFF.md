@@ -2,7 +2,15 @@
 
 ## Bắt đầu từ đây
 
-**Đã dừng theo yêu cầu của anh để anh tự kiểm thử ở phiên sau.** Không tự chạy thêm test, Docker, khởi động hay tắt dịch vụ. Chỉ tiếp tục các thao tác đó khi anh yêu cầu. Không reset Git. Các thay đổi P5 đang ở cây làm việc cùng các thay đổi và file bị đánh dấu xóa từ trước.
+**Đã kiểm thử P5 sau commit `15b9aa6` bằng PostgreSQL 14.25, Qdrant 1.21.0 và BGE-M3 thật.** Không chạy Docker và không sửa cấu hình riêng của máy. Đã bổ sung `ceca config check`, hai bài kiểm tra CLI và một bài kiểm tra tìm kiếm đa ngôn ngữ qua worker.
+
+### Kết quả gần nhất
+
+- `ceca config check --json` trên host báo thiếu `AI_DATABASE_URL` và cảnh báo chưa có `AI_PROVIDER_URL` hoặc `AI_CHAT_PROVIDER_URL`. Compose cấp địa chỉ database trong container. Khi chạy trực tiếp phải cấu hình database riêng. File thử chỉ bật knowledge, tắt fallback và đã qua kiểm tra. Chưa gọi LLM chat.
+- Trên WSL, 13/13 bài trong checkout qua, không bỏ qua bài nào. Chạy thêm 4 bài ranh giới trong trình thông dịch sạch và 61 bài runtime, modules, lifecycle, addon settings từ `04d0be7`. Không đưa các file cũ trở lại repo. Wheel cài thành công trong môi trường riêng và `pip check` qua.
+- BGE-M3 dùng bản ONNX INT8 trên CPU qua HTTP cục bộ, đầu ra 1024 chiều. Worker lập lại chỉ mục ba tài liệu tiếng Việt. Với câu hỏi tiếng Anh về hạn hoàn tiền, tìm kiếm từ khóa không có kết quả. Tìm kiếm kết hợp xếp đúng tài liệu ở vị trí đầu. Đổi workspace hoặc thu hồi quyền loại tài liệu khỏi kết quả.
+- Đợt kiểm tra riêng qua API và CLI thay tài liệu từ 14 thành 30 ngày. Qdrant giữ đúng một điểm sau thay phiên bản và sau reindex. Sau khi thu hồi tài liệu, tìm kiếm không còn kết quả và số điểm về 0. Đây là kiểm tra chức năng với dữ liệu tổng hợp, chưa đo chất lượng trên kho tài liệu doanh nghiệp.
+- Xem [cách chạy lại](P5.md#4-kiểm-thử-tự-động-khi-được-yêu-cầu). Tiếp theo nên thử trên bản sao dữ liệu cũ và với nhà cung cấp chat được phê duyệt. Không mặc định chạy Docker.
 
 Mở [hướng dẫn kiểm thử P5](P5.md) và [cấu hình mẫu](ceca.conf.example). Máy này đã có `ceca.conf` riêng ở gốc repo. Giữ file đó, không chép mẫu đè lên. Các giá trị cục bộ về addon, URL công khai, đường dẫn và host đã được chuyển từ `runtime.env`. File cũ vẫn còn nhưng Compose mới đọc `ceca.conf`.
 
@@ -10,16 +18,16 @@ Mở [hướng dẫn kiểm thử P5](P5.md) và [cấu hình mẫu](ceca.conf.e
 |---|---|---|
 | P5.1 | SQLAlchemy 2.0.59 ánh xạ model, CRUD, domain, truy vấn quan hệ và pool. Giữ API `ceca_center.orm`, ACL, record rules, `_inherit` và hook PostgreSQL. | Kiểm tra nâng cấp trên bản sao dữ liệu cũ. Alembic mới được đánh giá, chưa cài hay tạo revision. |
 | P5.2 | Tách `embedding` và `vector_qdrant`. Knowledge 1.4 phụ thuộc cả hai. Cấu hình triển khai tập trung ở `ceca.conf`. | Xác nhận URL, quyền truy cập, model và số chiều embedding thực tế. Compose đã sửa nhưng chưa chạy. |
-| P5.3 | Tìm kiếm lai bằng RRF, kiểm tra lại quyền trong PostgreSQL, hàng đợi đồng bộ vector có retry, CLI status và reindex theo workspace. | Thử tài liệu cũ, thay phiên bản, đổi model, mất kết nối và phục hồi. Chưa đo chất lượng tìm kiếm hoặc tải thực tế. |
+| P5.3 | Tìm kiếm lai bằng RRF, kiểm tra lại quyền trong PostgreSQL, hàng đợi đồng bộ vector có retry, CLI status và reindex theo workspace. | Thử chuyển model và phục hồi trên bản sao kho tài liệu thực tế. Chưa đo chất lượng tìm kiếm hoặc tải thực tế. |
 
-### Kết quả trước lúc dừng
+### Kết quả lịch sử trước khi thêm lệnh kiểm tra cấu hình
 
 - Đợt gần nhất có 10 test trong checkout qua trên WSL với PostgreSQL và Qdrant 1.21.0 thật. Embedding dùng vector kiểm thử hai chiều. Đã thử thu hồi quyền, lỗi kết nối, fallback, reindex, xóa vector và rollback ORM cùng audit.
 - Chạy riêng 4 test ranh giới và 81 test hồi quy từ bản Git trích ra thư mục tạm. Đã điều chỉnh helper nạp knowledge và kỳ vọng phiên bản 1.4 trong bản tạm. 85 test này không nằm đầy đủ trong checkout hiện tại. Lỗi cấu hình addon tùy chỉnh ở lượt đầu đã được sửa và chạy lại thành công.
 - Đã build wheel và cài vào môi trường Linux mới. `pip check` và `ceca addons plan` đã qua. CLI đọc file cấu hình riêng, nâng cấp database trống và trả về trạng thái cùng số tài liệu đưa vào hàng đợi. Lượt CLI đó dùng workspace trống.
 - Không chạy Docker, không gọi model thật, không nâng cấp database đang phục vụ. PostgreSQL và Qdrant thử nghiệm do trợ lý mở trong WSL đã dừng trước yêu cầu cuối. Thư mục tạm còn tại `/tmp/ceca-p5.NogyAr` nếu WSL chưa dọn. Không phụ thuộc vào thư mục này cho cài đặt mới.
 
-### Việc nên làm đầu tiên ở phiên sau
+### Danh sách kiểm tra khi chuyển sang môi trường đích
 
 1. Kiểm tra cấu hình trên bản thử riêng, nhất là `AI_DATABASE_URL`, `AI_DATA_DIR`, `AI_REGISTRY`, URL embedding và Qdrant. Xem [P5.md](P5.md) trước khi chạy lệnh. Không dùng khóa hoặc tài liệu khách thật.
 2. Dùng một tài liệu có câu trả lời đã biết, kiểm tra cả tìm theo từ khóa và hỏi bằng cách diễn đạt khác. Đối chiếu nguồn, đổi workspace rồi thu hồi quyền. Kiểm tra số liệu bằng `ceca vectors status`.

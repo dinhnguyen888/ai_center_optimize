@@ -7,8 +7,8 @@ from pathlib import Path
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="ceca", description="CECA Center · local operator console")
-    parser.add_argument("--key-file", default=option("CECA_KEY_FILE"))
-    parser.add_argument("--workspace", default=option("CECA_WORKSPACE", "default"))
+    parser.add_argument("--key-file")
+    parser.add_argument("--workspace")
     parser.add_argument("--json", action="store_true", help="structured output (default for ops)")
     parser.add_argument("command", nargs="?", default="tui",
                         choices=["tui", "addons", "scaffold", "workflow", "jobs", "metrics",
@@ -21,6 +21,15 @@ def main(argv=None):
     machine = "--json" in raw
     args, rest = parser.parse_known_args([x for x in raw if x != "--json"])
     cmd = args.command
+    if cmd == "config" and rest[:1] == ["check"]:
+        if len(rest) != 1:
+            parser.error("expected config check [--json]")
+        from .preflight import report
+        return report(machine)
+    if args.key_file is None:
+        args.key_file = option("CECA_KEY_FILE")
+    if args.workspace is None:
+        args.workspace = option("CECA_WORKSPACE", "default")
     if cmd in ("doctor", "backup", "restore", "deploy"):
         from . import deployment
         return deployment.main(cmd, rest)

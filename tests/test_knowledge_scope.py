@@ -1,9 +1,11 @@
 """Integration tests on an isolated PostgreSQL schema in a dedicated test database."""
 
+import asyncio
 import hashlib
 import json
 import os
 import tempfile
+import time
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
@@ -220,3 +222,66 @@ class KnowledgeScope(unittest.TestCase):
         self.assertEqual(topics.search(),[])
         with state.store.connect() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM audit_outbox").fetchone()[0],0)
+
+    @unittest.skipUnless(
+        os.getenv("AI_TEST_QDRANT_URL") and os.getenv("AI_TEST_BGE_M3_URL"),
+        "requires isolated Qdrant and an OpenAI-compatible BGE-M3 server",
+    )
+    def test_bge_m3_cross_language_reindex_and_revocation(self):
+        """Index legacy PostgreSQL documents through the worker with no lexical fallback."""
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        docs = [
+            ("Đổi trả", "Khách hàng được hoàn tiền trong vòng 14 ngày sau khi nhận sản phẩm."),
+            ("Mạng", "Nhân viên đổi mật khẩu Wi-Fi vào thứ hai đầu tháng."),
+            ("Nghỉ phép", "Đơn xin nghỉ phép cần có phê duyệt của trưởng phòng."),
+        ]
+        for title, text in docs:
+            reply = self.client.post("/api/v1/knowledge", json={
+                "workspace_id": "sales", "title": title, "markdown": text,
+                "source": "Synthetic fixture", "license": "CC0",
+            })
+            self.assertEqual(reply.status_code, 202, reply.text)
+            job = self.store.claim()
+            ctx = self.app.state.registry.resolve(job["credential_digest"])
+            result = self.app.state.documents.ingest(job, json.loads(job["payload"]), ctx)
+            self.store.finish(job, "succeeded", result)
+
+        settings = replace(
+            self.store.settings, worker_enabled=True, vector_fallback=False,
+            qdrant_url=os.environ["AI_TEST_QDRANT_URL"],
+            qdrant_api_key=os.getenv("AI_TEST_QDRANT_API_KEY", ""),
+            qdrant_collection="test_" + uuid4().hex, vector_timeout_seconds=30,
+            embedding_model="bge-m3", embedding_dimensions=1024,
+        )
+        with patch.dict(os.environ, {
+            "AI_EMBEDDING_PROVIDER_URL": os.environ["AI_TEST_BGE_M3_URL"],
+            "AI_EMBEDDING_PROVIDER_API_KEY": os.getenv("AI_TEST_BGE_M3_API_KEY", ""),
+        }):
+            app = create_app(settings)
+        registry = app.state.addons
+        env = registry.env(ctx, "sales")
+        retrieval = app.state.documents.retrieval
+        self.addCleanup(retrieval.collection.request, "DELETE", missing=True)
+        self.assertEqual(retrieval.manage(env, "status")["missing"], len(docs))
+        self.assertEqual(retrieval.manage(env, "reindex")["queued"], len(docs))
+        query = {"question": "What is the deadline for a refund?"}
+
+        def search(scope, capability="knowledge.search"):
+            return asyncio.run(registry.ai.call(scope, "rag", capability, query))
+
+        with TestClient(app, base_url=settings.public_url):
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                status = retrieval.manage(env, "status")
+                if status["indexed"] == len(docs) or status["retrying"]:
+                    break
+                time.sleep(0.5)
+            self.assertEqual(status["indexed"], len(docs), status)
+            self.assertEqual(search(env, "knowledge.lexical"), [])
+            matches = search(env)
+            self.assertEqual(matches[0]["text"], docs[0][1])
+            self.assertEqual(search(registry.env(ctx, "default")), [])
+            app.state.documents.set_access(ctx, matches[0]["document_id"], [])
+            self.assertNotIn(matches[0]["document_id"], {r["document_id"] for r in search(env)})

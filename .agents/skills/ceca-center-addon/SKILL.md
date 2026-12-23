@@ -7,13 +7,15 @@ description: Phát triển và kiểm thử CECA Center, gồm CLI ceca, TUI Tex
 
 ## P5 · Cấu hình, ORM và RAG
 
+Khi người dùng yêu cầu kiểm tra cấu hình ngoại tuyến, dùng `ceca config check --json` trên Linux/WSL. Phân biệt `configured_plan` theo file và môi trường với các addon đã bật trong PostgreSQL. Không diễn giải `ok=true` thành xác nhận kết nối hoặc suy luận thành công.
+
 Đọc [bàn giao](../../../HANDOFF.md) và [hướng dẫn P5](../../../P5.md) trước khi làm tiếp. Nếu người dùng chỉ muốn tài liệu, giữ nguyên tiến trình, database và môi trường, không tự chạy kiểm thử.
 
 - Thay giá trị triển khai ở `ceca.conf` hoặc đường dẫn do `CECA_CONFIG` chọn. Biến môi trường được ưu tiên. Giữ `ceca.conf.example` sạch, không ghi đè file riêng. Khi thêm tùy chọn, khai báo kiểu và kiểm tra trong addon, cập nhật mẫu và tài liệu.
 - Dùng `ceca_center.orm` qua env. SQLAlchemy 2.0 chia sẻ kết nối với psycopg trong Store. Không tạo engine hay commit riêng trong addon. Giữ migration theo phiên bản của CECA. Chưa có Alembic.
 - Phụ thuộc trực tiếp vào addon cung cấp dịch vụ. Dùng `embedding.encode` và `vector_qdrant.collection` cho nhu cầu vector độc lập. Với RAG tài liệu dùng `knowledge.search`. Không tự truy vấn Qdrant để bỏ qua quyền. Kiểm tra lại tenant, workspace, grant và phiên bản trong PostgreSQL.
 - Khi đổi model, số chiều hoặc endpoint, kiểm tra collection mới và reindex từng workspace được phép. Giữ dữ liệu gốc và collection cũ đến khi có quyết định dọn. Phân biệt việc đã xếp hàng với việc worker đã đồng bộ xong.
-- Khi được yêu cầu kiểm thử, dùng PostgreSQL và Qdrant riêng. Báo rõ test bị skip và việc dùng embedding giả lập. Không suy ra chất lượng model thật từ kết quả đó.
+- Khi được yêu cầu kiểm thử, dùng PostgreSQL và Qdrant riêng. Báo rõ test bị skip và việc dùng embedding giả lập. Để thử BGE-M3 thật, đặt thêm AI_TEST_BGE_M3_URL trỏ đến dịch vụ thử tương thích OpenAI, kiểm tra bài đa ngôn ngữ không bị skip. Không suy ra chất lượng tổng thể từ một câu hỏi hoặc test vector giả lập.
 
 ## Chuẩn addon và SQL
 
