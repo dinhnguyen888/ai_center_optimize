@@ -57,7 +57,11 @@ ceca eval compare study.basics
 
 Khai báo tối đa 50 Case cho mỗi suite qua registry.ai.evaluations.add trong addon. Đầu vào phải đúng schema, không đưa conversation_id hoặc request_id. contains bắt buộc tất cả chuỗi con, excludes cấm mọi chuỗi đã nêu, không phân biệt hoa thường. Đây là kiểm tra xác định, không xác nhận độ đúng ngữ nghĩa. Giữ nguyên tên case khi so sánh cùng bài, đổi tên hoặc phiên bản suite nếu thay đề hoặc tiêu chí.
 
-run trả JSON và exit 1 nếu có case không đạt. history trả 20 báo cáo mới nhất theo tenant, workspace, subject và suite. compare đối chiếu hai báo cáo mới nhất theo tên case, liệt kê cải thiện, hồi quy, thay đổi thời gian, prompt hash, model, token và chi phí nếu có. ai_evaluations không lưu văn bản câu hỏi và câu trả lời. Hash chỉ áp dụng prompt đã đăng ký của agent.
+Với RAG, thêm `cited_titles=("North",)` để kiểm tra nguồn trả về và trích dẫn. Dùng `contains=(), expect_no_evidence=True` riêng cho câu ngoài phạm vi. Chỉ lỗi 422 `insufficient_evidence` trước khi ghi nhận bất kỳ lần sinh nào mới đạt. Lỗi quyền dừng toàn bộ lượt đánh giá. Xem [bộ mẫu rag.grounding](P6.md) và [khai báo addon](custom_addons/rag_benchmark/__init__.py).
+
+run trả JSON và exit 1 nếu có case không đạt. history trả 20 báo cáo mới nhất theo tenant, workspace, subject và suite. compare đối chiếu hai báo cáo mới nhất theo tên case. Xem `scores_before`, `scores_after` và từng cặp `checks_before`, `checks_after`. Mẫu số của mỗi chỉ tiêu chỉ tính các case đã chấm chỉ tiêu đó. Case lỗi dịch vụ vẫn trượt tổng thể.
+
+Báo cáo chứa thời gian, model, token và chi phí nếu có. `prompt_hash` dùng chỉ dẫn hệ thống của chat hoặc prompt đã đăng ký của agent. `embedding_hash` phản ánh URL, tên model và số chiều cấu hình khi tìm kiếm vector. Đổi trọng số sau cùng một URL và tên sẽ không đổi hash. So sánh với báo cáo cũ thiếu metadata có thể cho thấy thay đổi do bổ sung trường. Bảng ai_evaluations không lưu nội dung câu hỏi, câu trả lời, tiêu đề tài liệu, URL hay khóa.
 
 ## Đối chiếu Odoo 19
 

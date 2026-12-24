@@ -5,6 +5,15 @@ description: Phát triển và kiểm thử CECA Center, gồm CLI ceca, TUI Tex
 
 # Phát triển CECA Center
 
+## P6.2–P6.4 · RAG, quyền và đánh giá
+
+Với nhiều nguồn, dùng cả `cited_titles` và `cited_claims` để phát hiện trường hợp đủ số nguồn nhưng gán ngược dữ kiện. Không sửa thứ tự truy xuất để che lỗi của model.
+
+- Đọc [P6](../../../P6.md) và [quy ước đánh giá](../../../AGENT_OPERATIONS.md). Ưu tiên xác minh tài liệu thực sự tìm được và quyền trước khi thay prompt. Chạy `python -m unittest discover -s tests -p test_evaluation.py -v` cho bộ chấm, sau đó chạy các bài `test_live_chat` với đủ năm biến thử của P6.1 khi được yêu cầu dùng LLM thật.
+- Tài liệu do người dùng cung cấp chỉ xuất hiện ở vai trò user. Kiểm tra dữ liệu gửi đến provider, kể cả khi hai tenant trùng subject và workspace. Không đưa dữ liệu RAG vào system để tương thích bài thử cũ. Kiểm tra nguồn kế thừa trên lượt không bật RAG, từng delta, phát lại, lịch sử và trạng thái sau thu hồi. Đọc cả tên sự kiện SSE và dữ liệu, kể cả HTTP 200.
+- Giữ `AI_QDRANT_MIN_SCORE_PERCENT` trong cấu hình triển khai. -100 tắt ngưỡng, 55 chỉ dùng cho fixture. Ngưỡng không lọc nhánh từ khóa. Không sửa ngưỡng theo một câu hỏi rồi áp dụng cho mọi khách hàng.
+- Addon tùy chọn `rag_benchmark` đăng ký `rag.grounding` với CLI eval. Dùng workspace riêng có dữ liệu mẫu, chạy hai lần cùng tài khoản, so sánh từng tiêu chí cùng model, embedding và prompt. Tách số bài unittest qua khỏi số case LLM đạt. Báo cả trường hợp trượt và skip. Không ghi nội dung hay secret vào báo cáo. Đề riêng của khách hàng đặt trong custom_addons.
+
 ## P6.1 · Kiểm thử chat với LLM thật
 
 - Đọc [P6.md](../../../P6.md). Chạy `ceca config check --json` cho cấu hình cần kiểm tra. Lệnh này không gọi model. Khi được yêu cầu kiểm thử thật, dùng dữ liệu tổng hợp, PostgreSQL và Qdrant riêng, endpoint embedding và chat đã được phép sử dụng.

@@ -16,6 +16,7 @@ class Collection:
         self.url = settings.qdrant_url.rstrip("/") + "/collections/" + self.name
         self.headers = {"api-key": settings.qdrant_api_key} if settings.qdrant_api_key else {}
         self.timeout = settings.vector_timeout_seconds
+        self.min_score = settings.qdrant_min_score_percent
 
     def request(self, method, path="", body=None, *, missing=False, conflict=False):
         try:
@@ -76,6 +77,7 @@ class Collection:
     def search(self, tenant, versions, vector, limit=24):
         result = self.request("POST", "/points/query", {
             "query": vector, "filter": self.scope(tenant, versions),
+            **({"score_threshold": self.min_score / 100} if self.min_score > -100 else {}),
             "limit": limit, "with_payload": False,
         })
         try:

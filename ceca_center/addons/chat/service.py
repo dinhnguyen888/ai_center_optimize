@@ -55,8 +55,11 @@ def build_chat(app, registry, conversations):
             conversations.check_sources(ctx, body.workspace_id, sources)
 
             async def events():
+                await run_in_threadpool(conversations.check_sources, ctx, body.workspace_id, sources)
                 yield {"event": "sources", "sources": sources}
+                await run_in_threadpool(conversations.check_sources, ctx, body.workspace_id, sources)
                 yield {"event": "delta", "text": turn["answer"]}
+                await run_in_threadpool(conversations.check_sources, ctx, body.workspace_id, sources)
                 yield {
                     "event": "completed",
                     "conversation_id": item["id"],

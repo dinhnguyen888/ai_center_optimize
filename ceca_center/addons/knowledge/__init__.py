@@ -16,9 +16,11 @@ def register(app, registry):
     uploads = Uploads(store)
     settings = store.settings
     collection = None
+    fingerprint = None
     if settings.retrieval_mode == "qdrant" and settings.qdrant_url:
+        fingerprint = registry.service("embedding.fingerprint")()
         collection = registry.service("vector_qdrant.collection")(
-            "knowledge",settings.embedding_dimensions,registry.service("embedding.fingerprint")()
+            "knowledge", settings.embedding_dimensions, fingerprint
         )
     retrieval = Retrieval(store, registry.service("embedding.encode"), collection)
     registry.health_checks["retrieval"] = retrieval.health
@@ -35,6 +37,8 @@ def register(app, registry):
         return documents.retrieve(env.current(), env.workspace, args.question)
 
     def search(env, args):
+        if collection:
+            registry.ai.evaluations.observe(embedding=fingerprint)
         return retrieval.search(env, args.question, retrieve(env,args))
 
     registry.ai.add("rag", "knowledge.lexical", Query, lambda env,args: retrieve(env,args)[:6], role="service_user")

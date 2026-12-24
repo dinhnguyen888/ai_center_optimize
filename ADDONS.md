@@ -16,6 +16,8 @@ Xem [P5](P5.md) để cấu hình dịch vụ qua `ceca.conf`. File `__settings_
 
 CECA chạy trong một ứng dụng Python. Core nạp addon, tạo môi trường theo từng yêu cầu và quản lý giao dịch PostgreSQL. Addon dùng chung nằm trong `ceca_center/addons/`. Mỗi đặc thù doanh nghiệp nằm trong `custom_addons/` và khai báo phụ thuộc trực tiếp ở manifest.
 
+Từ P6.2–P6.4, [rag_benchmark](custom_addons/rag_benchmark/__init__.py) minh họa đăng ký bộ đánh giá qua `registry.ai.evaluations.add`. Addon này chỉ bật khi cần, không tự nạp dữ liệu. [Hướng dẫn P6](P6.md) mô tả ngưỡng Qdrant, nguồn kế thừa và kiểm tra quyền trong luồng chat.
+
 Chạy `ceca scaffold school` để tạo ba file đầu. Chỉ thêm phần còn lại khi có chức năng tương ứng.
 
 ```text

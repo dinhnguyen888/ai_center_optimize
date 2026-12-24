@@ -255,31 +255,29 @@ def lexical(store, ctx, company, query):
 
 
 def citations_allowed(store, ctx, company, citations):
-    placeholders = ",".join("%s" for _ in ctx["role_ids"])
+    """Check current and inherited sources in one snapshot per streamed delta."""
+    if not citations:
+        return True
     with store.connect() as db:
-        for citation in citations:
-            row = db.execute(
-                f"""SELECT 1 FROM knowledge_documents d JOIN document_versions v ON
-          v.version_id=d.current_version_id
-JOIN chunks c ON c.version_id=v.version_id WHERE d.document_id=%s AND v.version_id=%s
-          AND c.page_or_section=%s
-              AND d.tenant_id=%s AND d.status='active' AND v.ingestion_state='active'
-AND EXISTS(SELECT 1 FROM access_grants g WHERE g.document_id=d.document_id AND
-          g.tenant_id=%s AND g.company_id=%s AND g.role_id IN ({placeholders}))
-          LIMIT 1""",
-                (
-                    citation["document_id"],
-                    citation["version_id"],
-                    citation["location"],
-                    ctx["tenant_id"],
-                    ctx["tenant_id"],
-                    company,
-                    *ctx["role_ids"],
-                ),
-            ).fetchone()
-            if not row:
-                return False
-    return True
+        return db.execute(
+            """SELECT NOT EXISTS (
+                SELECT 1 FROM unnest(%s::text[], %s::text[], %s::text[])
+                    AS ref(doc, version, location)
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM knowledge_documents d
+                    JOIN document_versions v ON v.version_id=d.current_version_id
+                        AND v.document_id=d.document_id
+                    JOIN chunks c ON c.version_id=v.version_id
+                    JOIN access_grants g ON g.document_id=d.document_id AND g.tenant_id=d.tenant_id
+                    WHERE d.document_id=ref.doc AND v.version_id=ref.version
+                        AND c.page_or_section=ref.location
+                        AND d.tenant_id=%s AND d.status='active' AND v.ingestion_state='active'
+                        AND g.company_id=%s AND g.role_id=ANY(%s)
+                )
+            )""",
+            ([s["document_id"] for s in citations], [s["version_id"] for s in citations],
+             [s["location"] for s in citations], ctx["tenant_id"], company, list(ctx["role_ids"])),
+        ).fetchone()[0]
 
 
 def retire_versions(store):

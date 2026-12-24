@@ -1,6 +1,14 @@
-# CECA Center · Bàn giao P6.1
+# CECA Center · Bàn giao P6.2–P6.4
 
 ## Bắt đầu từ đây
+
+[P6.2–P6.4](P6.md) đã triển khai ngưỡng vector tùy chọn, tách nội dung tài liệu khỏi system, kiểm quyền nguồn kế thừa và bộ chấm của addon tùy chọn rag_benchmark. Không có migration. Không chạy Docker.
+
+- WSL, PostgreSQL 14, Qdrant 1.21.0, BGE-M3 và Qwen2.5-0.5B-Instruct Q5_K_M thật. 22/22 unittest qua. Kiểm tra cả hai tenant trùng subject và workspace, chỉ dẫn giả trong tài liệu, thu hồi giữa hai delta và phát lại.
+- CLI chạy hai lần và so sánh. **Model đạt 2/3 case**. Tìm đúng nguồn, trả đúng hai thời hạn nhưng đảo nguồn của 14 và 30 ngày. Chỉ số attribution phát hiện lỗi. Chưa dùng model này để tự động quyết định khi nguồn mâu thuẫn.
+- Bộ hồi quy cũ từ 04d0be7 qua 64/65. Một bài đòi dữ liệu nằm trong system. Chạy bản sao tạm sửa riêng kỳ vọng đó thành dữ liệu nằm trong user và vắng trong system thì qua 65/65. Không chép test cũ vào repo.
+
+## Lịch sử P6.1
 
 Đọc [P6.1 · Chat RAG với LLM thật](P6.md) để chạy lại bài kiểm thử. Luồng dùng API chat, worker, quyền tài liệu và lưu lịch sử đã có sẵn. Đợt này thêm bài kiểm thử và ví dụ trích dẫn sau dữ liệu tham chiếu trong ChatGraph khi có nguồn. Không có migration hay thay đổi mặc định của `ceca.conf`.
 
@@ -9,7 +17,6 @@
 - 14/14 bài trong repo qua trên WSL với PostgreSQL 14, Qdrant 1.21.0, BGE-M3 và Qwen2.5-0.5B-Instruct chạy CPU. Không chạy Docker. Dùng dữ liệu tổng hợp, không gọi API thương mại. Các dịch vụ thử chỉ dùng trong phiên kiểm tra.
 - Kiểm tra kiến trúc qua. Sau khi sửa chỉ dẫn chat, chạy lại 4 bài ranh giới và 61 bài hồi quy từ `04d0be7` trên code hiện tại. Cả 65 bài qua, không bỏ qua bài nào.
 - Câu hỏi tiếng Anh lấy đúng mã trong tài liệu tiếng Việt qua vector. Nguồn SSE khớp phiên bản PostgreSQL. Cùng hội thoại và request chỉ ghi nhận một lần sinh. Sau thu hồi, lịch sử và replay trả 403, yêu cầu mới trả 422.
-- **Đề xuất P6.2** kiểm tra nhiều tài liệu có nội dung gần nhau, câu hỏi không nhắc trích dẫn, nguồn hết hiệu lực giữa lúc stream. Đo riêng độ chính xác của nội dung và số nguồn. Chưa có cơ chế bảo đảm mọi model luôn trích dẫn đúng.
 
 ### Cấu hình trên máy
 

@@ -34,7 +34,9 @@ AI_OPENAI_API_KEY=<secret>
 
 Thêm hậu tố _MODEL, _API_KEY và tùy chọn _URL (base URL). Mỗi addon đã bật cần cấu hình riêng, Ollama cục bộ có thể bỏ key. Trong Docker, localhost thuộc container. Dùng endpoint tin cậy, giữ bí mật ở server. Kiểm tra readiness rồi gửi một câu hỏi thử vì readiness chưa gọi model thật.
 
-Mặc định chat.default dùng cấu hình chat hiện có. AI_CHAT_PROVIDER chọn đích cho chat.default. Agent có thể chỉ định provider riêng nếu manifest phụ thuộc addon tương ứng. Không tự chuyển nhà cung cấp khi lỗi. Embedding vẫn dùng cấu hình riêng. Bốn adapter dùng luồng SSE tương thích OpenAI, chưa bao phủ tính năng riêng của từng hãng.
+Mặc định chat.default dùng cấu hình chat hiện có. AI_CHAT_PROVIDER chọn đích cho chat.default. Agent có thể chỉ định provider riêng nếu manifest phụ thuộc addon tương ứng. Kiểm tra cả danh sách providers trong AI_AGENT_POLICIES vì nó có thể thay tuyến mặc định và cấu hình đích dự phòng. Embedding vẫn dùng cấu hình riêng. Bốn adapter dùng luồng SSE tương thích OpenAI, chưa bao phủ tính năng riêng của từng hãng.
+
+Nếu doanh nghiệp chỉ cho phép Codex CLI hoặc SDK, CECA chưa có adapter tích hợp sẵn. Cần viết `custom_addons/provider_codex` phụ thuộc ai_base, đăng ký provider, model theo workspace và kiểm tra sức khỏe theo hợp đồng chat. Chỉ đặt `AI_CHAT_PROVIDER=codex` sau khi có addon và bật cùng chat. Đặt provider mặc định chưa khóa mọi đường gọi. Rà toàn bộ agent, chính sách định tuyến, addon được nạp, quyền ra mạng và chính sách embedding trước khi triển khai.
 
 ## P1.2 · Thêm agent
 
