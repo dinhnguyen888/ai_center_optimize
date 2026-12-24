@@ -1,5 +1,7 @@
 # CECA Center · Provider, agent và tool
 
+[P8](P8.md) bổ sung `ReadAgent` cho câu hỏi cần tra cứu qua tool chỉ đọc. `Agent.prepare` vẫn dùng cho luồng cố định. Đăng ký tool trước agent. Provider hỗ trợ streaming cần thêm `choose_tool` khi phục vụ lượt đọc tự động.
+
 [P7.6](INSTANCES.md#4-giới-hạn-provider-theo-doanh-nghiệp) bổ sung AI_ALLOWED_PROVIDERS, AI_ALLOWED_CHAT_MODELS, AI_ALLOWED_CHAT_URLS và AI_ALLOWED_EMBEDDING_URLS. Các giới hạn áp dụng theo instance. Chỉ chọn AI_CHAT_PROVIDER chưa đủ để khóa nhà cung cấp. Nếu bật giới hạn tên provider và dùng tìm kiếm vector, khai báo rõ endpoint embedding được phép.
 
 [Điều phối nhiều agent, định tuyến provider, hạn mức và đánh giá hồi quy](AGENT_OPERATIONS.md)

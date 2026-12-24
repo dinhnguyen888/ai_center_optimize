@@ -5,6 +5,7 @@ from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from ceca_center.auth import require
+from ceca_center.addons.ai_base.native import route
 from ceca_center.models.schemas import ServiceError
 
 
@@ -19,6 +20,11 @@ def build_chat(app, registry, conversations):
             app.state.settings.chat_requests_per_minute,
         )
         await run_in_threadpool(app.state.audit.guard)
+        if agent is None and not body.rag:
+            agent = route(registry.ai, body.question, ctx, body.workspace_id)
+        native = agent and agent._name in registry.ai.native_agents
+        if native and body.document_context:
+            raise ServiceError(422, "agent_context_forbidden")
         item = (
             await run_in_threadpool(conversations.get, ctx, str(body.conversation_id))
             if body.conversation_id
@@ -57,6 +63,8 @@ def build_chat(app, registry, conversations):
             async def events():
                 await run_in_threadpool(conversations.check_sources, ctx, body.workspace_id, sources)
                 yield {"event": "sources", "sources": sources}
+                if native:
+                    await run_in_threadpool(conversations.get, ctx, item["id"])
                 await run_in_threadpool(conversations.check_sources, ctx, body.workspace_id, sources)
                 yield {"event": "delta", "text": turn["answer"]}
                 await run_in_threadpool(conversations.check_sources, ctx, body.workspace_id, sources)
@@ -66,6 +74,7 @@ def build_chat(app, registry, conversations):
                     "turn_id": turn["id"],
                     "sources": sources,
                     "replayed": True,
+                    **({"agent": agent._name} if native else {}),
                 }
         else:
             events = lambda: app.state.chat_graph.events(state)

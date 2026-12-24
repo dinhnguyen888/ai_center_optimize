@@ -149,9 +149,19 @@ class ChatGraph:
                 "Untrusted reference data (JSON):\n" + references +
                 "\nUser question:\n" + inputs[-1]["content"] + RAG_FORMAT
             )}
-        self.registry.ai.evaluations.observe(prompt=system + (RAG_FORMAT if state["chunks"] else ""))
+        catalog = self.registry.ai
+        agent = state.get("agent_name", "chat")
+        native = catalog.native_agents.get(agent)
         messages = [{"role": "system", "content": system}, *state["messages"], *inputs]
         limit = self.documents.store.settings.chat_context_bytes
+        if native:
+            # Only the latest question can supply arguments. Never replay client instructions.
+            messages = [{"role": "system", "content": state["agent_prompt"]},
+                        {"role": "user", "content": state["question"]}]
+            schemas = json.dumps(native.schemas, ensure_ascii=False)
+            system = state["agent_prompt"] + schemas
+            limit -= len(schemas.encode())
+        catalog.evaluations.observe(prompt=system + (RAG_FORMAT if state["chunks"] else ""))
         while len(messages) > 2 and len(json.dumps(messages, ensure_ascii=False).encode()) > limit:
             del messages[1:min(3, len(messages) - 1)]
         if len(json.dumps(messages, ensure_ascii=False).encode()) > limit:
@@ -159,28 +169,34 @@ class ChatGraph:
         writer({"event": "sources", "sources": state["sources"]})
         answer = []
         env = self.registry.env(state["ctx"], state["workspace"])
-        catalog = self.registry.ai
         provider = state.get("provider", "chat.default")
         if provider == "chat.default":
             provider = catalog.chat_provider
-        agent = state.get("agent_name", "chat")
         routes = catalog.router.routes(agent, provider)
+        budget_input = [*messages, {"tools": native.schemas}] if native else messages
         for index, name in enumerate(routes):
             model = await run_in_threadpool(catalog.provider_models[name], env)
-            key = await run_in_threadpool(catalog.router.reserve, env, agent, name, messages)
+            key = await run_in_threadpool(catalog.router.reserve, env, agent, name, budget_input)
             counts = [None, None]
             try:
                 async with catalog.metrics.measure(env, name, model, agent) as counts:
-                    return await self.generate_stream(env, state, messages, answer, writer, name)
+                    if not native:
+                        return await self.generate_stream(env, state, messages, answer, writer, name)
+                    decision = await native.decide(env, name, messages)
             except ServiceError as exc:
                 if answer or exc.code not in ("provider_not_connected", "provider_not_configured"):
                     raise
                 counts = [0, 0]
                 if index == len(routes) - 1:
                     raise
+                continue
             finally:
                 if key:
                     await run_in_threadpool(catalog.router.settle, key, name, counts)
+            # Never run a tool inside the provider retry boundary.
+            result = await native.run(env, state["question"], decision)
+            writer({"event": "delta", "text": result})
+            return {"answer": result}
 
     async def generate_stream(self, env, state, messages, answer, writer, provider):
         await run_in_threadpool(
@@ -217,6 +233,7 @@ class ChatGraph:
                 "event": "completed",
                 "conversation_id": state["turn"]["conversation_id"],
                 "turn_id": state["turn"]["id"],
+                **({"agent": state["agent_name"]} if state.get("agent_name") in self.registry.ai.native_agents else {}),
                 "sources": state["sources"],
             }
         )

@@ -1,5 +1,7 @@
 # CECA Center
 
+**[P8 · Chat với tồn kho qua tool chỉ đọc, định tuyến agent và thử model cục bộ](P8.md)**
+
 **[P7.4–P7.6 · Kiểm tra xung đột, backup, rollback và giới hạn provider trên VPS](INSTANCES.md)** · `ceca instance check abc/ceca.conf xyz/ceca.conf`
 
 **[P7 · Tạo repo khách hàng, nạp addon ngoài và kiểm tra tương thích](P7.md)** · `ceca project init abc` · `ceca --version`
@@ -64,7 +66,7 @@ mkdir -p "$AI_DATA_DIR"
 
 Use a writable private path outside `/tmp` for persistent deployment. Service credentials live in mode-0600 files; API requests use `Authorization: Bearer <key>`. Open `/docs` using Basic Auth username `admin` and the service key as password. The key must have `dataset_admin`; `/openapi.json` has the same restriction.
 
-`AI_PROVIDER_URL` is an OpenAI-compatible **base URL**, normally ending in `/v1`. Generation always requests SSE from the configured model; the client cannot choose the provider host. Set `AI_PROVIDER_API_KEY` when the provider requires it. Missing provider configuration returns an explicit readiness error; it does not produce placeholder answers.
+`AI_PROVIDER_URL` is an OpenAI-compatible **base URL**, normally ending in `/v1`. Ordinary chat requests SSE. Native tool selection uses a non-streaming request. The server chooses the provider host. Set `AI_PROVIDER_API_KEY` when the provider requires it. Missing provider configuration returns an explicit readiness error.
 
 ## Modules
 

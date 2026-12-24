@@ -38,6 +38,8 @@ class Catalog:
         self.entries = {}
         self.prompts = {}
         self.provider_models = {}
+        self.tool_providers = {}
+        self.native_agents = {}
 
     def prompt(self, key, text):
         if not key or key in self.prompts or not isinstance(text, str) or not text.strip():

@@ -35,6 +35,7 @@ AI_PROVIDER_URL=
 AI_PROVIDER_MODEL=
 AI_PROVIDER_API_KEY=
 AI_PROVIDER_OUTPUT_TOKENS=4096
+AI_TOOL_TIMEOUT_SECONDS=10
 # Select an installed provider addon by name or keep chat.default for the legacy endpoint.
 AI_CHAT_PROVIDER=chat.default
 # Optional exact allowlists. When AI_ALLOWED_PROVIDERS is set, vector retrieval

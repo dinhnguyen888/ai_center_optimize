@@ -26,6 +26,8 @@ class Agent:
 
 
 def register_agent(registry, agent_class):
+    from .native import ReadAgent, NativePlan
+
     agent = agent_class()
     catalog = registry.ai
     name = agent._name
@@ -39,6 +41,7 @@ def register_agent(registry, agent_class):
     for key in agent.tools:
         if key not in catalog.tools.items or catalog.tools.items[key].write:
             raise ValueError(f"Agent tools must be registered read tools: {key}")
+    native = NativePlan(catalog, agent) if isinstance(agent, ReadAgent) else None
 
     async def run(env, args):
         if args.conversation_id and not agent.memory:
@@ -59,3 +62,5 @@ def register_agent(registry, agent_class):
 
     catalog.add("agent", name, agent.schema, run, role=agent.role)
     catalog.agent_prompts[name] = agent.prompt
+    if native:
+        catalog.native_agents[name] = native

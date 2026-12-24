@@ -5,6 +5,12 @@ description: Phát triển và kiểm thử CECA Center, gồm CLI ceca, TUI Tex
 
 # Phát triển CECA Center
 
+## P8 · Agent tự định tuyến và tool chỉ đọc
+
+- Đọc [P8](../../../P8.md), [ví dụ kho](../../../custom_addons/inventory_reference/agent.py) và tests/test_native_tools.py. Nghiệp vụ thuộc addon khách hàng. Khai báo phụ thuộc chat và ai_base. Cấu hình model, URL, chính sách và AI_TOOL_TIMEOUT_SECONDS trong ceca.conf.
+- Đăng ký model, tool đọc đồng bộ với schema có mô tả, prompt rồi register_agent. Dùng ReadAgent với matches thuần, validate_call đối chiếu từng đối số với câu hỏi và render từ kết quả ORM. Giữ nguyên AgentInput, prepare, memory=False, rag=False. Không cho model chọn quyền, workspace, tên hàm Python, URL hay tự xác nhận thao tác ghi.
+- Chỉ dùng chat.answer cho câu hỏi trực tiếp khi cho phép tự định tuyến. Kiểm tra trường hợp không khớp, hai agent khớp, thiếu quyền, đổi tenant, mất quyền trước khi đọc và khi xem lịch sử, schema sai, replay, timeout, hạn mức. Không thử lại tool sau khi đã chạy. Kiểm tra kiến trúc và chạy bài live với AI_TEST_DATABASE_URL, AI_TEST_CHAT_URL, AI_TEST_CHAT_MODEL. Báo rõ ca nào dùng provider giả.
+
 ## P7.4–P7.6 · VPS và giới hạn provider
 
 - Đọc [INSTANCES.md](../../../INSTANCES.md) và xác định CECA_CONFIG, CECA_INSTANCE_ID, cổng, database, thư mục dữ liệu, registry, khóa chính và collection. `ceca instance check` đọc trực tiếp các file, bỏ qua biến shell. Truyền `--peer` cho từng instance lân cận khi chạy dịch vụ hoặc bảo trì. Không in secret hoặc DSN.

@@ -10,6 +10,42 @@ from ceca_center.models.schemas import ServiceError
 from ceca_center.provider_policy import ProviderPolicy
 
 
+def _unique(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Duplicate JSON field")
+    return obj
+
+
+def _invalid_number(value):
+    raise ValueError("Invalid JSON number")
+
+
+def parse_call(raw):
+    """Accept exactly one native function call. Never treat assistant text as code."""
+    try:
+        response = json.loads(raw, object_pairs_hook=_unique, parse_constant=_invalid_number)
+        choice, = response["choices"]
+        if choice.get("finish_reason") not in ("tool_calls", "stop"):
+            raise ValueError
+        message = choice["message"]
+        if message.get("role") != "assistant" or response.get("error"):
+            raise ValueError
+        call, = message["tool_calls"]
+        if call["type"] != "function":
+            raise ValueError
+        name, args = call["function"]["name"], call["function"]["arguments"]
+        if not isinstance(name, str) or not isinstance(args, str) or len(args.encode()) > 8192:
+            raise ValueError
+        data = json.loads(args, object_pairs_hook=_unique, parse_constant=_invalid_number)
+        if not isinstance(data, dict):
+            raise ValueError
+        record_usage(response.get("usage"))
+        return name, data
+    except (KeyError, ValueError, TypeError, AttributeError, RecursionError):
+        raise ServiceError(502, "invalid_provider_tool_call") from None
+
+
 async def bounded_lines(response):
     buffer = bytearray()
     async for chunk in response.aiter_bytes():
@@ -40,6 +76,35 @@ class Provider:
             if self.settings.provider_api_key
             else {}
         )
+
+    async def choose_tool(self, messages, tools):
+        settings = self.settings
+        self.policy.check(self.name, url=settings.provider_url, model=settings.provider_model or "")
+        if not settings.provider_url or not settings.provider_model:
+            raise ServiceError(503, "provider_not_configured")
+        payload = {
+            "model": settings.provider_model, "messages": messages,
+            "tools": tools, "tool_choice": "required", "parallel_tool_calls": False,
+            "stream": False, self.token_field: settings.provider_output_tokens,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=settings.deadline_seconds, trust_env=False) as client:
+                async with client.stream(
+                    "POST", settings.provider_url.rstrip("/") + "/chat/completions",
+                    json=payload, headers=self.headers,
+                ) as response:
+                    if response.status_code != 200:
+                        raise ServiceError(502, "provider_rejected_tool_request")
+                    data = bytearray()
+                    async for block in response.aiter_bytes(16384):
+                        data.extend(block)
+                        if len(data) > 262144:
+                            raise ServiceError(502, "provider_frame_limit")
+            return parse_call(data)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise ServiceError(503, "provider_not_connected") from None
+        except httpx.HTTPError:
+            raise ServiceError(502, "provider_unavailable") from None
 
     async def tokens(self, messages):
         settings = self.settings

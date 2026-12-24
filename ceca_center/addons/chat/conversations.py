@@ -35,7 +35,15 @@ class Conversations:
             )
         if not row:
             raise ServiceError(404, "not_found")
-        self.current(ctx, row["workspace"])
+        current = self.current(ctx, row["workspace"])
+        if name := row["agent_name"]:
+            catalog = self.registry.ai
+            entry = catalog.entries.get(("agent", name))
+            if not entry:
+                raise ServiceError(403, "access_revoked")
+            require(current, entry.role, row["workspace"])
+            if plan := catalog.native_agents.get(name):
+                plan.authorize(current, row["workspace"])
         return dict(row)
 
     def history(self, ctx, identity):

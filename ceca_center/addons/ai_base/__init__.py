@@ -6,6 +6,7 @@ from .metrics import Metrics
 from .routing import Router
 from .evaluation import Case, Evaluations
 from .agents import Agent, AgentInput, register_agent
+from .native import ReadAgent
 from .tools import Tool, Tools
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
@@ -35,6 +36,7 @@ def configure_workspace(registry, name, settings, *, token_field="max_tokens", l
         return Provider(
             replace(settings, provider_model=model, provider_api_key=key),
             token_field=token_field, name=name, policy=registry.ai.policy)
+    registry.ai.tool_providers[name] = select
     return select
 
 

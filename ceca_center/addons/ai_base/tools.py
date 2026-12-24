@@ -61,7 +61,7 @@ class Tools:
         with self.store.connect() as db:
             queries.expire_confirmations(db, time.time())
 
-    def execute(self, env, name, data, *, confirmation=None):
+    def execute(self, env, name, data, *, confirmation=None, validate_read=None):
         tool = self.items.get(name)
         if not tool or env.registry.ai.tools is not self:
             raise ServiceError(404, "tool_not_found")
@@ -69,6 +69,8 @@ class Tools:
             with self.store.atomic() as db:
                 queries.read_only(db)
                 ctx, args = tool.validate(env, data)
+                if validate_read:
+                    validate_read(args)
                 result = tool.handler(env, args)
             with self.store.connect() as db:
                 self.store.event(
@@ -82,6 +84,8 @@ class Tools:
                     "succeeded",
                 )
             return result
+        if validate_read:
+            raise ServiceError(403, "tool_forbidden")
         with self.store.atomic() as db:
             ctx, args = tool.validate(env, data)
             normalized = args.model_dump(mode="json")
