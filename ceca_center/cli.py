@@ -1,5 +1,6 @@
 """Unified console. Import Textual only when opening a terminal session."""
 import argparse
+from ceca_center import __version__
 from ceca_center.config import option
 import sys
 from pathlib import Path
@@ -7,12 +8,13 @@ from pathlib import Path
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="ceca", description="CECA Center · local operator console")
+    parser.add_argument("--version", action="version", version="CECA " + __version__)
     parser.add_argument("--key-file")
     parser.add_argument("--workspace")
     parser.add_argument("--json", action="store_true", help="structured output (default for ops)")
     parser.add_argument("command", nargs="?", default="tui",
                         choices=["tui", "addons", "scaffold", "workflow", "jobs", "metrics",
-                                 "worker", "vectors", "config", "secret", "clients", "chat", "eval",
+                                 "worker", "vectors", "config", "secret", "clients", "chat", "eval", "project",
                                  "doctor", "backup", "restore", "deploy"])
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw and raw[0] == "clients":
@@ -21,6 +23,9 @@ def main(argv=None):
     machine = "--json" in raw
     args, rest = parser.parse_known_args([x for x in raw if x != "--json"])
     cmd = args.command
+    if cmd == "project":
+        from .project import main as project
+        return project(rest, machine)
     if cmd == "config" and rest[:1] == ["check"]:
         if len(rest) != 1:
             parser.error("expected config check [--json]")

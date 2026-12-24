@@ -7,6 +7,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .config import option, options
+from . import __version__
+from .core.discovery import DiscoveryError
 from .core.registry import resolve
 from .core.settings import check_url
 from .settings import Settings
@@ -14,7 +16,7 @@ from .settings import Settings
 
 def inspect_config():
     errors, warnings = [], []
-    result = {"errors": errors, "warnings": warnings}
+    result = {"errors": errors, "warnings": warnings, "core_version": __version__}
     try:
         file_options = options()
     except (OSError, ValueError):
@@ -25,7 +27,10 @@ def inspect_config():
     result["overrides"] = sorted(file_options.keys() & os.environ.keys())
     try:
         settings = Settings.from_env()
-    except (ValueError, OSError) as exc:
+    except DiscoveryError as exc:
+        errors.append(str(exc))
+        return result
+    except (ValueError, OSError, SyntaxError, TypeError, AttributeError, RuntimeError) as exc:
         # Conversion errors can contain the input. Only expose known field names.
         names = [f"AI_{key.upper()}" for key in Settings.__dataclass_fields__
                  if re.search(rf"\b(?:AI_)?{key}\b", str(exc), re.IGNORECASE)]
@@ -36,10 +41,15 @@ def inspect_config():
         errors.append("AI_DATABASE_URL is missing. Compose supplies this inside the API container.")
     try:
         plan = resolve(settings.addons)
+    except DiscoveryError as exc:
+        errors.append(str(exc))
+        return result
     except (ValueError, OSError, SyntaxError):
         errors.append("Cannot resolve AI_ADDONS. Check manifests, dependencies and versions.")
         return result
     result["configured_plan"] = list(plan)
+    result["addon_versions"] = plan.versions
+    result["external_roots"] = sum(key.startswith("_ceca_ext_") for key in plan.paths)
     if "chat" in plan:
         provider = option("AI_CHAT_PROVIDER", "chat.default")
         if provider != "chat.default":
@@ -93,6 +103,7 @@ def report(machine):
     else:
         print("Offline configuration only. Database and provider availability are unknown.")
         if "configured_plan" in data:
+            print(f"CECA {__version__}, external roots: {data['external_roots']}")
             print("AI_ADDONS  " + (", ".join(data["configured_plan"]) or "(empty)"))
         if data.get("overrides"):
             print("Environment overrides  " + ", ".join(data["overrides"]))

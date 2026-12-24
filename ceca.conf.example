@@ -1,6 +1,9 @@
 # CECA | UTF-8, KEY=value, no quotes or shell expansion. Restart after editing.
 # Environment overrides file. Use CECA_CONFIG for another path. Keep credentials private.
 AI_PROFILE=generic
+# Trusted directories, comma-separated and relative to this configuration file.
+# AI_ADDONS_PATH=/opt/ceca/shared/addons,custom_addons
+# CECA_CORE_VERSION=0.3.0
 AI_ADDONS=feedback,datasets
 AI_DB_POOL_SIZE=8
 # Compose supplies AI_DATABASE_URL. Native example below.

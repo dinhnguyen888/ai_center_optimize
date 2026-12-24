@@ -5,6 +5,13 @@ description: Phát triển và kiểm thử CECA Center, gồm CLI ceca, TUI Tex
 
 # Phát triển CECA Center
 
+## P7 · Dự án khách hàng và tương thích
+
+- Đọc [P7](../../../P7.md) và HANDOFF. Xác định đúng repo khách hàng, CECA_CONFIG và `ceca --version`. Chỉ chạy `ceca project init <tên> --dest <thư mục cha>` cho dự án mới. Không chép repo khách hàng vào core. Giữ file ceca.conf riêng ngoài Git.
+- AI_ADDONS_PATH nhận các thư mục cha cách nhau bằng dấu phẩy, đường dẫn tương đối tính từ file cấu hình. Không nạp hai khách hàng vào một instance. Tên addon và setting phải duy nhất. Nhiều thư mục thì scaffold với --dest tường minh. Dùng import tương đối và registry.service cho phụ thuộc trực tiếp. Không tự sửa sys.path.
+- Đối chiếu CECA_CORE_VERSION, pin trong pyproject, core_min/core_max_exclusive và depends_min/depends_max_exclusive. Chạy `ceca config check --json` và `ceca addons plan` trước khi khởi động. Kiểm tra `ceca addons status` để phân biệt lựa chọn PostgreSQL với cấu hình. Không tự ý đổi lựa chọn hoặc hạ phiên bản database.
+- Khi sửa loader, chạy tests/test_projects.py trên PostgreSQL thử riêng. Kiểm tra addon cùng tên khác dự án, trùng tên cùng instance, settings, migration, downgrade và kiểm tra offline không import addon. Cài wheel vào môi trường sạch ngoài checkout để kiểm tra CLI và dự án sinh ra.
+
 ## P6.2–P6.4 · RAG, quyền và đánh giá
 
 Với nhiều nguồn, dùng cả `cited_titles` và `cited_claims` để phát hiện trường hợp đủ số nguồn nhưng gán ngược dữ kiện. Không sửa thứ tự truy xuất để che lỗi của model.

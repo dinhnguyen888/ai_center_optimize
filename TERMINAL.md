@@ -29,7 +29,8 @@ Chỉ cấp shell cho người vận hành tin cậy. Tài khoản OS có quyề
 - `ceca chat` mở thẳng Chat. Mỗi câu gửi cho agent chat.answer độc lập, hiển thị sau khi sinh xong. Chưa giữ lịch sử nhiều lượt trong TUI.
 - Tổng quan liệt kê addon đang nạp. Menu Workflow hiển thị các run của tôi. Thống kê lấy 24 giờ gần nhất. Khi bật study sẽ có Học tập / Chủ đề.
 - `ceca workflow list`, `ceca jobs show ID`, `ceca workflow approve ID --revision 2`, `ceca metrics --hours 24 --json`. jobs là bí danh của workflow, không truy vấn hàng đợi requests cũ. Kết quả ops mặc định là JSON. Dùng giá trị transitions hiện tại cho revision.
-- `ceca scaffold school` tạo addon trong checkout. `ceca clients --help` quản lý danh tính cục bộ. CLI cũ vẫn dùng được.
+- `ceca --version` xem bản core. `ceca project init abc --dest /opt/ceca/customers` tạo dự án `ceca-abc`. `ceca scaffold school` tạo addon trong thư mục ngoài duy nhất nếu có. Dùng `--dest` khi có nhiều thư mục. Xem [P7](P7.md).
+- `ceca clients --help` quản lý danh tính cục bộ. CLI cũ vẫn dùng được.
 
 ## Bảng tương tác P3.3
 

@@ -1,6 +1,18 @@
-# CECA Center · Bàn giao P6.2–P6.4
+# CECA Center · Bàn giao P7.1–P7.3
 
 ## Bắt đầu từ đây
+
+Đọc [P7](P7.md) và [skill](.agents/skills/ceca-center-addon/SKILL.md). Core hiện khai báo **0.3.0**. Đây là phiên bản trong mã nguồn và wheel thử nghiệm, chưa tạo tag hay phát hành. Giữ nguyên cấu hình riêng của máy. Khi chạy trực tiếp trên host, kiểm tra lại AI_DATABASE_URL và URL chat.
+
+- **P7.1** đã thêm AI_ADDONS_PATH. Đường dẫn tương đối tính từ file cấu hình. Từ chối tên addon trùng, không dùng thứ tự thư mục để ghi đè. Settings.from_env đọc khai báo bên ngoài. Namespace theo đường dẫn giúp tránh trùng module Python, không cung cấp sandbox.
+- **P7.2** đã thêm CECA_CORE_VERSION, core_min, core_max_exclusive, depends_max_exclusive và báo cáo phiên bản ngoại tuyến. Giữ depends_min và cơ chế migration hiện tại. Không có migration bắt buộc cho bản này.
+- **P7.3** đã có `ceca project init abc` và `ceca scaffold <name> --dest <dir>`. Tạo thư mục cục bộ, cấu hình mẫu, addon nền, test và hướng dẫn. Chưa tự tạo Git remote hay cấp hạ tầng.
+- Kiểm thử trên WSL không Docker. 27/27 bài hiện tại qua với PostgreSQL, Qdrant, BGE-M3 và Qwen thật. Kiểm tra kiến trúc và pip check qua. Bộ 65 bài lịch sử đã qua với thay đổi kỳ vọng vai trò tin nhắn nêu ở P6. Điểm LLM vẫn 2/3.
+- Đã build và cài wheel trong môi trường tạm, tạo ABC và XYZ, kiểm tra trạng thái tách biệt trên hai database. XYZ cài thêm xyz_stock, ABC không đổi. Đã thử ghim sai core, hai dự án cùng tên addon, migration và từ chối downgrade. Dịch vụ thử dùng thư mục dữ liệu tạm có quyền ghi. Trên VPS cần chuẩn bị quyền cho thư mục dữ liệu thật.
+
+**Đề xuất tiếp theo** P7.4 kiểm tra trước triển khai để phát hiện dùng chung database, thư mục dữ liệu, registry, collection và cổng giữa các instance. P7.5 diễn tập backup, nâng phiên bản, khôi phục riêng một khách hàng. Song song, so sánh model với `rag.grounding` trước khi dùng câu trả lời có nhiều chính sách mâu thuẫn.
+
+## P6.2–P6.4 · Commit 78539eb
 
 [P6.2–P6.4](P6.md) đã triển khai ngưỡng vector tùy chọn, tách nội dung tài liệu khỏi system, kiểm quyền nguồn kế thừa và bộ chấm của addon tùy chọn rag_benchmark. Không có migration. Không chạy Docker.
 

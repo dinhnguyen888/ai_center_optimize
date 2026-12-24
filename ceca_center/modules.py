@@ -4,8 +4,10 @@ import ast
 import json
 from ceca_center.config import option, required_option
 import re
+from pathlib import Path
 
 from ceca_center.core.registry import PATHS, Registry, resolve
+from ceca_center.core.discovery import addon_paths, discover
 from ceca_center.core.lifecycle import change, history, status
 from ceca_center.settings import Settings
 
@@ -13,9 +15,13 @@ from ceca_center.settings import Settings
 def scaffold(name, root=None):
     if not re.fullmatch("[a-z][a-z0-9_]*", name) or "__" in name:
         raise ValueError("Expected a lowercase Python package name")
-    if any((path / name).exists() for path in PATHS.values()):
+    paths = addon_paths()
+    if any((path / name).exists() for path in paths.values()):
         raise ValueError(f"Addon already exists: {name}")
-    folder = (root or PATHS["custom_addons"]) / name
+    external = [path for key, path in paths.items() if key not in PATHS]
+    if root is None and len(external) > 1:
+        raise ValueError("Multiple external addon roots, choose --dest")
+    folder = (root or (external[0] if external else PATHS["custom_addons"])) / name
     folder.mkdir()
     (folder / "__manifest__.py").write_text(
         repr(dict(name=name, version="1.0", depends=[])) + "\n", encoding="utf-8")
@@ -39,7 +45,9 @@ def main(argv=None):
         sub.add_parser(op)
     for op in ("install", "uninstall"):
         sub.add_parser(op).add_argument("names", nargs="+")
-    sub.add_parser("scaffold").add_argument("name")
+    create = sub.add_parser("scaffold")
+    create.add_argument("name")
+    create.add_argument("--dest", type=Path)
     args = parser.parse_args(argv)
     results = []
     def emit(*values):
@@ -49,12 +57,11 @@ def main(argv=None):
             print(*values)
     try:
         if args.command == "scaffold":
-            emit(scaffold(args.name))
+            emit(scaffold(args.name, args.dest))
         elif args.command == "list":
-            for root in PATHS.values():
-                for file in sorted(root.glob("*/__manifest__.py")):
-                    manifest = ast.literal_eval(file.read_text(encoding="utf-8"))
-                    emit(file.parent.name, manifest.get("version"), ",".join(manifest.get("depends", [])))
+            for name, (_, file) in discover(addon_paths()).items():
+                manifest = ast.literal_eval(file.read_text(encoding="utf-8"))
+                emit(name, manifest.get("version"), ",".join(manifest.get("depends", [])))
         elif args.command in (None, "plan"):
             for name in resolve(option("AI_ADDONS", Settings().addons)):
                 emit(name)
@@ -74,7 +81,7 @@ def main(argv=None):
                 emit(name)
         if args.json:
             print(json.dumps(results, default=str))
-    except (ValueError, FileExistsError) as error:
+    except (ValueError, OSError, SyntaxError) as error:
         parser.error(str(error))
 
 

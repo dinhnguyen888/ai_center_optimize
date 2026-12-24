@@ -4,10 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ceca-center-service"
-version = "0.2.0"
 requires-python = ">=3.11"
 description = "FastAPI identity, tenant-scoped LangGraph conversations and permission-aware RAG"
-dynamic = ["dependencies"]
+dynamic = ["dependencies", "version"]
 
 [project.scripts]
 ceca = "ceca_center.cli:main"
@@ -16,6 +15,7 @@ ceca = "ceca_center.cli:main"
 tui = ["textual==3.7.1"]
 
 [tool.setuptools.dynamic]
+version = {attr = "ceca_center.__version__"}
 dependencies = {file = ["ceca_center/requirements.txt"]}
 
 [tool.setuptools.packages.find]

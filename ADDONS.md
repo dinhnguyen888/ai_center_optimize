@@ -18,7 +18,7 @@ CECA chạy trong một ứng dụng Python. Core nạp addon, tạo môi trư�
 
 Từ P6.2–P6.4, [rag_benchmark](custom_addons/rag_benchmark/__init__.py) minh họa đăng ký bộ đánh giá qua `registry.ai.evaluations.add`. Addon này chỉ bật khi cần, không tự nạp dữ liệu. [Hướng dẫn P6](P6.md) mô tả ngưỡng Qdrant, nguồn kế thừa và kiểm tra quyền trong luồng chat.
 
-Chạy `ceca scaffold school` để tạo ba file đầu. Chỉ thêm phần còn lại khi có chức năng tương ứng.
+Chạy `ceca scaffold school` để tạo ba file đầu. Chỉ thêm phần còn lại khi có chức năng tương ứng. Xem [P7](P7.md) để nạp repo ngoài qua AI_ADDONS_PATH, tạo dự án mới và khai báo core_min, core_max_exclusive, depends_min và depends_max_exclusive.
 
 ```text
 custom_addons/school/

@@ -1,5 +1,7 @@
 # CECA Center
 
+**[P7 · Tạo repo khách hàng, nạp addon ngoài và kiểm tra tương thích](P7.md)** · `ceca project init abc` · `ceca --version`
+
 **[Bàn giao](HANDOFF.md) · [Cấu hình và kiểm thử SQLAlchemy, Qdrant, RAG](P5.md) · [Chat, quyền và đánh giá RAG với LLM thật](P6.md) · [Mẫu ceca.conf](ceca.conf.example)**
 
 [Vận hành VPS · doctor, backup, restore và deploy](VPS.md) — chạy CLI trên host từ thư mục chứa compose.yaml.

@@ -99,6 +99,12 @@ class CoreSettings:
 
     @classmethod
     def from_env(cls):
+        if option("AI_ADDONS_PATH", "").strip():
+            from ceca_center.core.discovery import addon_paths, discover
+
+            paths = addon_paths()
+            discover(paths)
+            cls = compose(CoreSettings, paths=paths, validator=validate_deployment)
         defaults = cls()
         values = {}
         deployment = deployment_defaults()

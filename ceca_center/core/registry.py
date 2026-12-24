@@ -3,23 +3,34 @@
 import ast
 from contextlib import AsyncExitStack, asynccontextmanager
 from functools import partial
-from pathlib import Path
+from ceca_center import __version__
+from ceca_center.config import option
+from .discovery import PATHS, DiscoveryError, addon_paths, discover, mount
 
-ROOT = Path(__file__).resolve().parents[1]
-PATHS = {"ceca_center.addons": ROOT / "addons", "custom_addons": ROOT.parent / "custom_addons"}
+
+class Plan(dict):
+    def __init__(self, paths):
+        super().__init__()
+        self.paths = paths
+        self.versions = {}
+
+    def mount_external(self):
+        for package in {key.rpartition(".")[0] for key in self.values()}:
+            if package.startswith("_ceca_ext_"):
+                mount(package, self.paths[package])
 
 
 def resolve(selection, paths=None):
-    packages = {}
-    for package, root in (paths or PATHS).items():
-        for file in sorted(root.glob("*/__manifest__.py")):
-            name = file.parent.name
-            if not name.isidentifier() or name in packages:
-                raise ValueError(f"Invalid or duplicate addon: {name}")
-            packages[name] = (f"{package}.{name}", file)
-    plan = {}
+    from ceca_center.core.lifecycle import version
+
+    pin = option("CECA_CORE_VERSION", "")
+    if pin and version(pin) != version(__version__):
+        raise DiscoveryError(f"CECA_CORE_VERSION mismatch, running {__version__}")
+    paths = addon_paths() if paths is None else paths
+    packages = discover(paths)
+    plan = Plan(paths)
     visiting = []
-    versions = {}
+    versions = plan.versions
 
     def visit(name):
         if name in plan:
@@ -37,13 +48,23 @@ def resolve(selection, paths=None):
         visiting.append(name)
         for dep in deps:
             visit(dep)
-        from ceca_center.core.lifecycle import version
+        if "core_min" in manifest and version(__version__) < version(manifest["core_min"]):
+            raise DiscoveryError(f"{name} requires core >= {manifest['core_min']}, running {__version__}")
+        if "core_max_exclusive" in manifest and version(__version__) >= version(manifest["core_max_exclusive"]):
+            raise DiscoveryError(f"{name} requires core < {manifest['core_max_exclusive']}, running {__version__}")
         minimum = manifest.get("depends_min", {})
         if not isinstance(minimum, dict) or not minimum.keys() <= set(deps):
             raise ValueError(f"Invalid depends_min: {name}")
         for dep, required in minimum.items():
             if version(versions[dep]) < version(required):
-                raise ValueError(f"{name} requires {dep} >= {required}, found {versions[dep]}")
+                raise DiscoveryError(f"{name} requires {dep} >= {required}, found {versions[dep]}")
+        maximum = manifest.get("depends_max_exclusive", {})
+        if not isinstance(maximum, dict) or not maximum.keys() <= set(deps):
+            raise ValueError(f"Invalid depends_max_exclusive: {name}")
+        for dep, bound in maximum.items():
+            if version(versions[dep]) >= version(bound):
+                raise DiscoveryError(f"{name} requires {dep} < {bound}, found {versions[dep]}")
+        version(manifest.get("version"))
         versions[name] = manifest.get("version")
         visiting.pop()
         plan[name] = package
@@ -179,6 +200,8 @@ class Registry:
             self._depends = ()
 
     def load(self, app):
+        if isinstance(self.plan, Plan):
+            self.plan.mount_external()
         from ceca_center.core.lifecycle import synchronize
         from ceca_center.core.parameters import Parameters
         from ceca_center.core.secrets import Secrets
