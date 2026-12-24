@@ -79,6 +79,48 @@ class KnowledgeScope(unittest.TestCase):
         self.client = self.enterContext(TestClient(self.app, base_url=settings.public_url))
         self.client.headers["Authorization"] = "Bearer alice"
 
+    def test_named_provider_policy_applies_after_model_resolution(self):
+        from dataclasses import replace
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from threading import Thread
+        from unittest.mock import patch
+
+        requests = []
+
+        class Endpoint(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                requests.append((self.path, body["model"]))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(b'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n')
+
+        server = self.enterContext(HTTPServer(("127.0.0.1", 0), Endpoint))
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}/v1"
+        settings = replace(self.store.settings, addons="chat,provider_ollama", retrieval_mode="lexical")
+        with patch.dict(os.environ, {
+            "AI_CHAT_PROVIDER": "ollama", "AI_OLLAMA_URL": url, "AI_OLLAMA_MODEL": "approved",
+            "AI_ALLOWED_PROVIDERS": "ollama", "AI_ALLOWED_CHAT_URLS": url,
+            "AI_ALLOWED_CHAT_MODELS": "approved",
+        }, clear=True):
+            app = create_app(settings)
+            with TestClient(app, base_url=settings.public_url) as client:
+                client.headers["Authorization"] = "Bearer alice"
+                body = {"question": "hello", "workspace_id": "sales", "stream": False}
+                response = client.post("/api/v1/chat", json=body)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["answer"], "ok")
+                os.environ["AI_PARAM_PROVIDER_OLLAMA__MODEL"] = "blocked"
+                denied = client.post("/api/v1/chat", json=body)
+                self.assertEqual(denied.status_code, 403, denied.text)
+                self.assertIn("provider_model_forbidden", denied.text)
+        self.assertEqual(requests, [("/v1/chat/completions", "approved")])
+
     def test_receipt_and_revocation_outside_default(self):
         response = self.client.post(
             "/api/v1/knowledge",

@@ -1,5 +1,7 @@
 # CECA Center · CLI và TUI
 
+Lệnh mới cho máy chạy trực tiếp nằm trong [hướng dẫn instance](INSTANCES.md). Dùng `ceca instance check` với ít nhất hai file, `ceca instance serve --peer /path/to/peer.conf` cho một tiến trình loopback. Nhóm `ceca instance backup|verify|upgrade|rollback` dùng snapshot riêng. Các lệnh Compose cũ giữ nguyên.
+
 Trước khi khởi động, dùng `ceca config check` hoặc `ceca config check --json` trên Linux/WSL để [kiểm tra ngoại tuyến](P5.md#kiểm-tra-ngoại-tuyến). Lệnh này không cần khóa người dùng và không truy cập PostgreSQL. Các lệnh `config get/set/reset` vẫn cần quyền workspace.
 
 Xem [P5](P5.md) cho `ceca --workspace sales vectors status` và `ceca --workspace sales vectors reindex`. Hai lệnh cần `document_admin`. Đặt `CECA_KEY_FILE` trong `ceca.conf` hoặc dùng `--key-file`.

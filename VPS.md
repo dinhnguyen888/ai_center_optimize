@@ -1,5 +1,7 @@
 # CECA trên VPS · P3.6
 
+Tài liệu này dành cho Compose. Với cài đặt Python trực tiếp và nhiều khách hàng, đọc [quy trình vận hành instance P7](INSTANCES.md) trước khi sao lưu. Hai định dạng backup không hoán đổi cho nhau.
+
 ## Điều kiện và phạm vi
 
 Dùng host tin cậy có Python 3.11+, Docker Engine và Compose v2 hỗ trợ --wait. Chạy tại thư mục repo. Bốn lệnh bên dưới dùng thư viện chuẩn Python trên host, không cấp Docker socket cho container. Nếu không cài entry point, thay ceca bằng python -m ceca_center.cli. Các lệnh dùng COMPOSE_PROJECT_NAME, COMPOSE_FILE, CECA_CONFIG và các biến của Compose. Đặt cùng project và bộ file cho mọi lần vận hành. Không chạy hai lệnh thay đổi cùng lúc.

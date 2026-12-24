@@ -15,7 +15,7 @@ def main(argv=None):
     parser.add_argument("command", nargs="?", default="tui",
                         choices=["tui", "addons", "scaffold", "workflow", "jobs", "metrics",
                                  "worker", "vectors", "config", "secret", "clients", "chat", "eval", "project",
-                                 "doctor", "backup", "restore", "deploy"])
+                                 "doctor", "backup", "restore", "deploy", "instance"])
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw and raw[0] == "clients":
         from . import clients
@@ -23,6 +23,9 @@ def main(argv=None):
     machine = "--json" in raw
     args, rest = parser.parse_known_args([x for x in raw if x != "--json"])
     cmd = args.command
+    if cmd == "instance":
+        from .instances import main as instance
+        return instance(rest, machine)
     if cmd == "project":
         from .project import main as project
         return project(rest, machine)

@@ -13,6 +13,7 @@ def register(app, registry):
     fingerprint = sha256(repr(identity).encode()).hexdigest()[:16]
 
     def encode(texts, timeout):
+        registry.ai.policy.check_embedding(settings.provider_url)
         return embed(engine, texts, timeout, settings)
 
     registry.provide("embedding.encode", encode)

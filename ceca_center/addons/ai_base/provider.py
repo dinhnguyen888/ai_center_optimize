@@ -7,6 +7,7 @@ import httpx
 from .metrics import record_usage
 
 from ceca_center.models.schemas import ServiceError
+from ceca_center.provider_policy import ProviderPolicy
 
 
 async def bounded_lines(response):
@@ -26,7 +27,9 @@ async def bounded_lines(response):
 
 
 class Provider:
-    def __init__(self, settings, *, token_field="max_tokens"):
+    def __init__(self, settings, *, token_field="max_tokens", name="chat.default", policy=None):
+        self.name = name
+        self.policy = policy or ProviderPolicy.read()
         self.settings = settings
         self.token_field = token_field
 
@@ -40,6 +43,7 @@ class Provider:
 
     async def tokens(self, messages):
         settings = self.settings
+        self.policy.check(self.name, url=settings.provider_url, model=settings.provider_model or "")
         if not settings.provider_url or not settings.provider_model:
             raise ServiceError(503, "provider_not_configured")
         total, done = 0, False
@@ -117,6 +121,7 @@ class Provider:
             raise ServiceError(504, "provider_deadline") from None
 
     def embed(self, texts, seconds):
+        self.policy.check_embedding(self.settings.provider_url)
         if not self.settings.provider_url:
             raise ServiceError(503, "provider_not_configured")
         try:

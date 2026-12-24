@@ -9,7 +9,9 @@ from tempfile import TemporaryDirectory
 from . import __version__
 
 
-def initialize(name, destination):
+def initialize(name, destination, port=8000):
+    if not 1 <= port <= 65535:
+        raise ValueError("Invalid HTTP port")
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", name) or "__" in name or name.endswith("_"):
         raise ValueError("Expected a lowercase customer identifier, e.g. abc")
     destination = Path(destination).resolve()
@@ -22,6 +24,9 @@ def initialize(name, destination):
                     core_max_exclusive=f"{major}.{minor + 1}.0", settings="__settings__.py")
     conf = f"""# Private deployment. Supply the database URL and chat provider before startup.
 CECA_CORE_VERSION={__version__}
+CECA_INSTANCE_ID={name}
+CECA_HTTP_PORT={port}
+AI_PUBLIC_URL=http://localhost:{port}
 AI_ADDONS_PATH=custom_addons
 AI_ADDONS={base},chat
 AI_DATABASE_URL=
@@ -85,6 +90,8 @@ riêng cho khách hàng. Xem [hướng dẫn vận hành](docs/operations.md).
 
 Chạy `sh scripts/check.sh` từ môi trường đã cài CECA. Chạy `ceca scaffold {name}_inventory`
 để tạo addon tiếp theo. Thêm tên addon vào AI_ADDONS khi sẵn sàng.
+Kiểm tra `ceca instance check ceca.conf /path/to/peer/ceca.conf` trên cùng máy.
+Chọn CECA_HTTP_PORT riêng và chạy `ceca instance serve` sau khi cấu hình xong.
 """,
         "docs/operations.md": f"""# Vận hành {name}
 
@@ -120,9 +127,10 @@ def main(argv, machine=False):
     init = parser.add_subparsers(required=True).add_parser("init")
     init.add_argument("name")
     init.add_argument("--dest", type=Path, default=Path.cwd())
+    init.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
     try:
-        path = initialize(args.name, args.dest)
+        path = initialize(args.name, args.dest, args.port)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps({"project": str(path), "core_version": __version__}) if machine else path)

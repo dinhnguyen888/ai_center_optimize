@@ -1,5 +1,7 @@
 # CECA Center · Provider, agent và tool
 
+[P7.6](INSTANCES.md#4-giới-hạn-provider-theo-doanh-nghiệp) bổ sung AI_ALLOWED_PROVIDERS, AI_ALLOWED_CHAT_MODELS, AI_ALLOWED_CHAT_URLS và AI_ALLOWED_EMBEDDING_URLS. Các giới hạn áp dụng theo instance. Chỉ chọn AI_CHAT_PROVIDER chưa đủ để khóa nhà cung cấp. Nếu bật giới hạn tên provider và dùng tìm kiếm vector, khai báo rõ endpoint embedding được phép.
+
 [Điều phối nhiều agent, định tuyến provider, hạn mức và đánh giá hồi quy](AGENT_OPERATIONS.md)
 
 Xem [TERMINAL.md](TERMINAL.md) để cấu hình model và khóa theo workspace thay cho giá trị mặc định trong môi trường, đăng ký TUI và gọi agent trong workflow.

@@ -5,6 +5,13 @@ description: Phát triển và kiểm thử CECA Center, gồm CLI ceca, TUI Tex
 
 # Phát triển CECA Center
 
+## P7.4–P7.6 · VPS và giới hạn provider
+
+- Đọc [INSTANCES.md](../../../INSTANCES.md) và xác định CECA_CONFIG, CECA_INSTANCE_ID, cổng, database, thư mục dữ liệu, registry, khóa chính và collection. `ceca instance check` đọc trực tiếp các file, bỏ qua biến shell. Truyền `--peer` cho từng instance lân cận khi chạy dịch vụ hoặc bảo trì. Không in secret hoặc DSN.
+- Phân biệt lệnh native `ceca instance ...` với nhóm Compose. Backup, upgrade và rollback yêu cầu đúng instance đã dừng, không tự tắt dịch vụ của khách hàng khác. Dùng đích mới ngoài data. Chỉ restore snapshot tin cậy đã verify. Giữ wheel, addon, cấu hình và khóa chính tương ứng. Kiểm tra bản được giữ lại, quyền và reindex vector sau rollback. Không xóa bản cũ nếu chưa có yêu cầu.
+- Kiểm tra AI_ALLOWED_PROVIDERS, AI_ALLOWED_CHAT_URLS, AI_ALLOWED_CHAT_MODELS và AI_ALLOWED_EMBEDDING_URLS. Không thêm fallback ngoài danh sách hay nới chính sách để test qua. Kiểm cả gọi thẳng, agent, alias chat.default, model workspace và embedding. Provider mới phải dùng cùng hợp đồng kiểm tra trước khi gửi dữ liệu.
+- Chạy tests/test_instances.py và tests/test_provider_policy.py. Chỉ đặt AI_TEST_MAINTENANCE_URL trên cluster thử có quyền tạo, đổi tên và xóa database thử. Bài test_named_provider_policy_applies_after_model_resolution cần AI_TEST_DATABASE_URL và dùng SSE cục bộ mô phỏng. Phân biệt kết quả của adapter với thử model thật.
+
 ## P7 · Dự án khách hàng và tương thích
 
 - Đọc [P7](../../../P7.md) và HANDOFF. Xác định đúng repo khách hàng, CECA_CONFIG và `ceca --version`. Chỉ chạy `ceca project init <tên> --dest <thư mục cha>` cho dự án mới. Không chép repo khách hàng vào core. Giữ file ceca.conf riêng ngoài Git.

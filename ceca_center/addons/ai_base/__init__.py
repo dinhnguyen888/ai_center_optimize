@@ -25,14 +25,16 @@ def configure_workspace(registry, name, settings, *, token_field="max_tokens", l
     registry.ai.provider_models[name] = lambda env: registry.config.get_param(env, model_key)
 
     def select(env):
+        model = registry.ai.provider_models[name](env)
+        registry.ai.policy.check(name, url=settings.provider_url, model=model or "")
         if registry.overrides.get("provider") is not None:
             return registry.overrides["provider"]
-        model = registry.ai.provider_models[name](env)
         key = registry.secrets.resolve(env, secret_key) or settings.provider_api_key
         if not model or not settings.provider_url or not (local or key):
             raise ServiceError(503, "provider_not_configured")
         return Provider(
-            replace(settings, provider_model=model, provider_api_key=key), token_field=token_field)
+            replace(settings, provider_model=model, provider_api_key=key),
+            token_field=token_field, name=name, policy=registry.ai.policy)
     return select
 
 
@@ -72,6 +74,7 @@ def provider_settings(settings, addon):
 
 def register(app, registry):
     registry.ai = Catalog()
+    registry.ai.policy.validate(registry.plan, app.state.settings)
     registry.ai.agent_prompts = {}
     registry.ai.evaluations = Evaluations(registry)
     registry.ai.router = Router(registry)
@@ -81,6 +84,6 @@ def register(app, registry):
 
     def configured(addon):
         settings = provider_settings(app.state.settings, addon)
-        return settings, registry.overrides.get("provider") or Provider(settings)
+        return settings, registry.overrides.get("provider") or Provider(settings, policy=registry.ai.policy)
 
     registry.provide("ai_base.provider", configured)

@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ceca_center.auth import require
 from ceca_center.models.schemas import ServiceError
+from ceca_center.provider_policy import ProviderPolicy
 
 KINDS = {"prompt", "provider", "rag", "tool", "agent", "workflow"}
 
@@ -32,6 +33,8 @@ class Capability:
 
 class Catalog:
     def __init__(self):
+        self.policy = ProviderPolicy.read()
+        self.chat_provider = "chat.default"
         self.entries = {}
         self.prompts = {}
         self.provider_models = {}
@@ -54,6 +57,14 @@ class Catalog:
         self.entries[key] = Capability(schema, handler, role)
 
     async def call(self, env, kind, name, data):
+        if kind == "provider":
+            target = self.chat_provider if name == "chat.default" else name
+            self.policy.check(target)
+            if self.policy.models is not None:
+                resolver = self.provider_models.get(target)
+                if resolver is None:
+                    raise ServiceError(403, "provider_model_forbidden")
+                self.policy.check(target, model=await run_in_threadpool(resolver, env) or "")
         if kind == "tool" and name in self.tools.items:
             if self.tools.items[name].write:
                 raise ServiceError(403, "confirmation_required")

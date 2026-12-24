@@ -9,6 +9,7 @@ from pathlib import Path
 # SQL belongs to PostgreSQL infrastructure or the owning addon's persistence layer.
 _INFRASTRUCTURE = {
     "core/lifecycle.py",
+    "core/instance_backup.py",
     "core/orm.py",
     "core/relations.py",
     "core/parameters.py",

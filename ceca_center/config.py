@@ -10,6 +10,10 @@ from types import MappingProxyType
 def _read(path, required):
     if not required and not path.exists():
         return {}
+    return read_config(path)
+
+
+def read_config(path):
     options = {}
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         line = line.strip()

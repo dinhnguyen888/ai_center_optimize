@@ -47,6 +47,8 @@ class Router:
 
     def routes(self, agent, default):
         names = self.policies.get(agent, {}).get("providers") or [default]
+        for name in names:
+            self.registry.ai.policy.check(name)
         if any(name not in self.registry.ai.provider_models for name in names):
             raise ServiceError(503, "unknown_route_provider")
         return names

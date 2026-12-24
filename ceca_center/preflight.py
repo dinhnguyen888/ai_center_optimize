@@ -12,6 +12,8 @@ from .core.discovery import DiscoveryError
 from .core.registry import resolve
 from .core.settings import check_url
 from .settings import Settings
+from .models.schemas import ServiceError
+from .provider_policy import ProviderPolicy
 
 
 def inspect_config():
@@ -50,6 +52,17 @@ def inspect_config():
     result["configured_plan"] = list(plan)
     result["addon_versions"] = plan.versions
     result["external_roots"] = sum(key.startswith("_ceca_ext_") for key in plan.paths)
+    if "ai_base" in plan:
+        try:
+            policy = ProviderPolicy.read()
+            policy.validate(plan, settings)
+            result["provider_restricted"] = any(
+                value is not None for value in vars(policy).values()
+            )
+        except ServiceError as exc:
+            errors.append("Provider policy: " + exc.code)
+        except (ValueError, TypeError):
+            errors.append("Invalid provider allowlist or AI_AGENT_POLICIES.")
     if "chat" in plan:
         provider = option("AI_CHAT_PROVIDER", "chat.default")
         if provider != "chat.default":

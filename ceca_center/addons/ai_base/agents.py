@@ -33,6 +33,7 @@ def register_agent(registry, agent_class):
         raise TypeError(name)
     if ("provider", agent.provider) not in catalog.entries or agent.prompt not in catalog.prompts:
         raise ValueError(f"Missing prompt or provider for {name}")
+    catalog.policy.check(catalog.chat_provider if agent.provider == "chat.default" else agent.provider)
     if not hasattr(catalog, "run_chat"):
         raise ValueError(f"{name} requires chat")
     for key in agent.tools:

@@ -4,6 +4,9 @@ AI_PROFILE=generic
 # Trusted directories, comma-separated and relative to this configuration file.
 # AI_ADDONS_PATH=/opt/ceca/shared/addons,custom_addons
 # CECA_CORE_VERSION=0.3.0
+# Native VPS operations only. Give each customer a unique ID and loopback port.
+# CECA_INSTANCE_ID=abc
+# CECA_HTTP_PORT=8101
 AI_ADDONS=feedback,datasets
 AI_DB_POOL_SIZE=8
 # Compose supplies AI_DATABASE_URL. Native example below.
@@ -34,6 +37,12 @@ AI_PROVIDER_API_KEY=
 AI_PROVIDER_OUTPUT_TOKENS=4096
 # Select an installed provider addon by name or keep chat.default for the legacy endpoint.
 AI_CHAT_PROVIDER=chat.default
+# Optional exact allowlists. When AI_ALLOWED_PROVIDERS is set, vector retrieval
+# requires an explicit embedding endpoint allowlist. Use lexical to disable it.
+# AI_ALLOWED_PROVIDERS=chat.default
+# AI_ALLOWED_CHAT_URLS=http://127.0.0.1:11434/v1
+# AI_ALLOWED_CHAT_MODELS=approved-model
+# AI_ALLOWED_EMBEDDING_URLS=http://127.0.0.1:11434/v1
 # Optional server policy. Enable both providers and approve sending data to each first.
 # AI_AGENT_POLICIES={"study.draft":{"providers":["openai","ollama"],"daily_tokens":80000,"daily_microusd":500000}}
 # Optional, absolute path inside the process/container. Mount privately (0600).

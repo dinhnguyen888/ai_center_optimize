@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from ceca_center import __version__
 from starlette.middleware.sessions import SessionMiddleware
 
 from ceca_center.models.schemas import ServiceError
@@ -72,7 +73,7 @@ def create_app(settings, *, overrides=None, store=None, selection=None):
 
     app = FastAPI(
         title="CECA Center",
-        version="0.2.0",
+        version=__version__,
         docs_url=None,
         redoc_url=None,
         openapi_url=None,

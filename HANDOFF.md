@@ -1,6 +1,17 @@
-# CECA Center · Bàn giao P7.1–P7.3
+# CECA Center · Bàn giao P7.4–P7.6
 
 ## Bắt đầu từ đây
+
+Xem [quy trình vận hành từng khách hàng](INSTANCES.md), [khởi tạo dự án](P7.md) và [skill](.agents/skills/ceca-center-addon/SKILL.md). Giữ cấu hình riêng trên máy. Không có migration bắt buộc. Chưa phát hành wheel ra bên ngoài.
+
+- **P7.4** đã thêm CECA_INSTANCE_ID, CECA_HTTP_PORT, `ceca project init --port`, `ceca instance check` và `ceca instance serve --peer`. So sánh file tĩnh chỉ phát hiện tài nguyên được khai báo. Không tự phát hiện alias DNS hoặc instance chưa cung cấp.
+- **P7.5** đã thêm backup, verify, upgrade và rollback cho VPS chạy trực tiếp. Thử ABC từ 1.0 lên 1.1 rồi quay lại 1.0. Đã kiểm tra giữ lại bản 1.1, nội dung file, database XYZ, từ chối nhầm khách hàng, snapshot bị sửa và database còn kết nối. PostgreSQL và filesystem không có giao dịch chung. Giữ code, cấu hình và khóa chính riêng. Qdrant cần reindex sau rollback.
+- **P7.6** đã thêm danh sách cho phép theo instance. Kiểm tra provider, URL, model sau khi đọc workspace, agent và đường embedding riêng. Khi bật AI_ALLOWED_PROVIDERS, khai báo AI_ALLOWED_EMBEDDING_URLS cho RAG vector hoặc dùng lexical. Chưa có addon Codex. Addon gọi mạng trực tiếp cần kiểm soát egress riêng.
+- Cài wheel thử trong WSL, hai tiến trình từ wheel trả ready trên 8111 và 8112. Kiểm tra kiến trúc và pip check qua. 29/34 bài qua trên PostgreSQL 14 và Qdrant 1.21.0 thật, bỏ qua 5 bài cần BGE-M3 hoặc LLM thật. Kiểm tra policy bằng HTTP SSE mô phỏng, model bị chặn không tạo request thứ hai. Bộ lịch sử 04d0be7 qua 64/65 nguyên bản và 65/65 với duy nhất kỳ vọng P6 đã cập nhật trong thư mục tạm. Không chạy Docker. Đã dọn môi trường riêng.
+
+**Đề xuất P8.1** triển khai tool calling chỉ đọc qua registry với schema, kiểm tra quyền từng lần và giới hạn lượt. Sau đó P8.2 định tuyến agent và P8.3 addon mẫu tồn kho. Lỗi gán ngược nguồn của model P6 vẫn cần được đánh giá lại trước khi dùng cho quyết định nghiệp vụ.
+
+## Lịch sử P7.1–P7.3 · Commit 5f0b0fd
 
 Đọc [P7](P7.md) và [skill](.agents/skills/ceca-center-addon/SKILL.md). Core hiện khai báo **0.3.0**. Đây là phiên bản trong mã nguồn và wheel thử nghiệm, chưa tạo tag hay phát hành. Giữ nguyên cấu hình riêng của máy. Khi chạy trực tiếp trên host, kiểm tra lại AI_DATABASE_URL và URL chat.
 
@@ -10,7 +21,6 @@
 - Kiểm thử trên WSL không Docker. 27/27 bài hiện tại qua với PostgreSQL, Qdrant, BGE-M3 và Qwen thật. Kiểm tra kiến trúc và pip check qua. Bộ 65 bài lịch sử đã qua với thay đổi kỳ vọng vai trò tin nhắn nêu ở P6. Điểm LLM vẫn 2/3.
 - Đã build và cài wheel trong môi trường tạm, tạo ABC và XYZ, kiểm tra trạng thái tách biệt trên hai database. XYZ cài thêm xyz_stock, ABC không đổi. Đã thử ghim sai core, hai dự án cùng tên addon, migration và từ chối downgrade. Dịch vụ thử dùng thư mục dữ liệu tạm có quyền ghi. Trên VPS cần chuẩn bị quyền cho thư mục dữ liệu thật.
 
-**Đề xuất tiếp theo** P7.4 kiểm tra trước triển khai để phát hiện dùng chung database, thư mục dữ liệu, registry, collection và cổng giữa các instance. P7.5 diễn tập backup, nâng phiên bản, khôi phục riêng một khách hàng. Song song, so sánh model với `rag.grounding` trước khi dùng câu trả lời có nhiều chính sách mâu thuẫn.
 
 ## P6.2–P6.4 · Commit 78539eb
 

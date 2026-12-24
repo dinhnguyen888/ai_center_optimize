@@ -1,5 +1,7 @@
 # CECA Center
 
+**[P7.4–P7.6 · Kiểm tra xung đột, backup, rollback và giới hạn provider trên VPS](INSTANCES.md)** · `ceca instance check abc/ceca.conf xyz/ceca.conf`
+
 **[P7 · Tạo repo khách hàng, nạp addon ngoài và kiểm tra tương thích](P7.md)** · `ceca project init abc` · `ceca --version`
 
 **[Bàn giao](HANDOFF.md) · [Cấu hình và kiểm thử SQLAlchemy, Qdrant, RAG](P5.md) · [Chat, quyền và đánh giá RAG với LLM thật](P6.md) · [Mẫu ceca.conf](ceca.conf.example)**
