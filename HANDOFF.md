@@ -1,16 +1,31 @@
-# CECA Center · Bàn giao P5.1–P5.3
+# CECA Center · Bàn giao P6.1
 
 ## Bắt đầu từ đây
 
+Đọc [P6.1 · Chat RAG với LLM thật](P6.md) để chạy lại bài kiểm thử. Luồng dùng API chat, worker, quyền tài liệu và lưu lịch sử đã có sẵn. Đợt này thêm bài kiểm thử và ví dụ trích dẫn sau dữ liệu tham chiếu trong ChatGraph khi có nguồn. Không có migration hay thay đổi mặc định của `ceca.conf`.
+
+### Kết quả P6.1
+
+- 14/14 bài trong repo qua trên WSL với PostgreSQL 14, Qdrant 1.21.0, BGE-M3 và Qwen2.5-0.5B-Instruct chạy CPU. Không chạy Docker. Dùng dữ liệu tổng hợp, không gọi API thương mại. Các dịch vụ thử chỉ dùng trong phiên kiểm tra.
+- Kiểm tra kiến trúc qua. Sau khi sửa chỉ dẫn chat, chạy lại 4 bài ranh giới và 61 bài hồi quy từ `04d0be7` trên code hiện tại. Cả 65 bài qua, không bỏ qua bài nào.
+- Câu hỏi tiếng Anh lấy đúng mã trong tài liệu tiếng Việt qua vector. Nguồn SSE khớp phiên bản PostgreSQL. Cùng hội thoại và request chỉ ghi nhận một lần sinh. Sau thu hồi, lịch sử và replay trả 403, yêu cầu mới trả 422.
+- **Đề xuất P6.2** kiểm tra nhiều tài liệu có nội dung gần nhau, câu hỏi không nhắc trích dẫn, nguồn hết hiệu lực giữa lúc stream. Đo riêng độ chính xác của nội dung và số nguồn. Chưa có cơ chế bảo đảm mọi model luôn trích dẫn đúng.
+
+### Cấu hình trên máy
+
+`ceca config check --json` từ gốc repo vẫn báo thiếu `AI_DATABASE_URL` khi chạy trực tiếp và cảnh báo thiếu URL chat. File thử riêng với addon chat và fallback tắt qua kiểm tra. Không chép các cổng thử tạm vào cấu hình vận hành.
+
+## Kết quả P5.1–P5.3 trước P6
+
 **Đã kiểm thử P5 sau commit `15b9aa6` bằng PostgreSQL 14.25, Qdrant 1.21.0 và BGE-M3 thật.** Không chạy Docker và không sửa cấu hình riêng của máy. Đã bổ sung `ceca config check`, hai bài kiểm tra CLI và một bài kiểm tra tìm kiếm đa ngôn ngữ qua worker.
 
-### Kết quả gần nhất
+### Kiểm thử P5
 
 - `ceca config check --json` trên host báo thiếu `AI_DATABASE_URL` và cảnh báo chưa có `AI_PROVIDER_URL` hoặc `AI_CHAT_PROVIDER_URL`. Compose cấp địa chỉ database trong container. Khi chạy trực tiếp phải cấu hình database riêng. File thử chỉ bật knowledge, tắt fallback và đã qua kiểm tra. Chưa gọi LLM chat.
 - Trên WSL, 13/13 bài trong checkout qua, không bỏ qua bài nào. Chạy thêm 4 bài ranh giới trong trình thông dịch sạch và 61 bài runtime, modules, lifecycle, addon settings từ `04d0be7`. Không đưa các file cũ trở lại repo. Wheel cài thành công trong môi trường riêng và `pip check` qua.
 - BGE-M3 dùng bản ONNX INT8 trên CPU qua HTTP cục bộ, đầu ra 1024 chiều. Worker lập lại chỉ mục ba tài liệu tiếng Việt. Với câu hỏi tiếng Anh về hạn hoàn tiền, tìm kiếm từ khóa không có kết quả. Tìm kiếm kết hợp xếp đúng tài liệu ở vị trí đầu. Đổi workspace hoặc thu hồi quyền loại tài liệu khỏi kết quả.
 - Đợt kiểm tra riêng qua API và CLI thay tài liệu từ 14 thành 30 ngày. Qdrant giữ đúng một điểm sau thay phiên bản và sau reindex. Sau khi thu hồi tài liệu, tìm kiếm không còn kết quả và số điểm về 0. Đây là kiểm tra chức năng với dữ liệu tổng hợp, chưa đo chất lượng trên kho tài liệu doanh nghiệp.
-- Xem [cách chạy lại](P5.md#4-kiểm-thử-tự-động-khi-được-yêu-cầu). Tiếp theo nên thử trên bản sao dữ liệu cũ và với nhà cung cấp chat được phê duyệt. Không mặc định chạy Docker.
+- Xem [cách chạy lại](P5.md#4-kiểm-thử-tự-động-khi-được-yêu-cầu). Vẫn cần thử trên bản sao dữ liệu cũ. Không mặc định chạy Docker.
 
 Mở [hướng dẫn kiểm thử P5](P5.md) và [cấu hình mẫu](ceca.conf.example). Máy này đã có `ceca.conf` riêng ở gốc repo. Giữ file đó, không chép mẫu đè lên. Các giá trị cục bộ về addon, URL công khai, đường dẫn và host đã được chuyển từ `runtime.env`. File cũ vẫn còn nhưng Compose mới đọc `ceca.conf`.
 

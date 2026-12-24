@@ -5,6 +5,12 @@ description: Phát triển và kiểm thử CECA Center, gồm CLI ceca, TUI Tex
 
 # Phát triển CECA Center
 
+## P6.1 · Kiểm thử chat với LLM thật
+
+- Đọc [P6.md](../../../P6.md). Chạy `ceca config check --json` cho cấu hình cần kiểm tra. Lệnh này không gọi model. Khi được yêu cầu kiểm thử thật, dùng dữ liệu tổng hợp, PostgreSQL và Qdrant riêng, endpoint embedding và chat đã được phép sử dụng.
+- Đặt đủ `AI_TEST_DATABASE_URL`, `AI_TEST_QDRANT_URL`, `AI_TEST_BGE_M3_URL`, `AI_TEST_CHAT_URL`, `AI_TEST_CHAT_MODEL`. Kiểm tra dòng `test_live_chat_rag_citation_replay_and_revocation` trong kết quả verbose. Nếu bị skip, báo rõ biến còn thiếu. Không dùng khóa của môi trường vận hành để lấp chỗ trống.
+- Giữ bài thử đi qua API, worker, kiểm quyền, truy xuất vector và provider thật. Kiểm tra truy vấn từ khóa rỗng, chỉ một lần sinh, nguồn trong SSE và lịch sử khớp nhau. Sau thu hồi, lịch sử và phát lại trả 403, câu hỏi mới thiếu bằng chứng trả 422. Nếu lỗi, tách lỗi dịch vụ, lỗi truy xuất và lỗi LLM trích dẫn. Không sửa câu trả lời trong test để cho qua.
+
 ## P5 · Cấu hình, ORM và RAG
 
 Khi người dùng yêu cầu kiểm tra cấu hình ngoại tuyến, dùng `ceca config check --json` trên Linux/WSL. Phân biệt `configured_plan` theo file và môi trường với các addon đã bật trong PostgreSQL. Không diễn giải `ok=true` thành xác nhận kết nối hoặc suy luận thành công.

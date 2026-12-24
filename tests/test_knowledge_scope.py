@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -229,9 +230,6 @@ class KnowledgeScope(unittest.TestCase):
     )
     def test_bge_m3_cross_language_reindex_and_revocation(self):
         """Index legacy PostgreSQL documents through the worker with no lexical fallback."""
-        from dataclasses import replace
-        from unittest.mock import patch
-
         docs = [
             ("Đổi trả", "Khách hàng được hoàn tiền trong vòng 14 ngày sau khi nhận sản phẩm."),
             ("Mạng", "Nhân viên đổi mật khẩu Wi-Fi vào thứ hai đầu tháng."),
@@ -248,22 +246,10 @@ class KnowledgeScope(unittest.TestCase):
             result = self.app.state.documents.ingest(job, json.loads(job["payload"]), ctx)
             self.store.finish(job, "succeeded", result)
 
-        settings = replace(
-            self.store.settings, worker_enabled=True, vector_fallback=False,
-            qdrant_url=os.environ["AI_TEST_QDRANT_URL"],
-            qdrant_api_key=os.getenv("AI_TEST_QDRANT_API_KEY", ""),
-            qdrant_collection="test_" + uuid4().hex, vector_timeout_seconds=30,
-            embedding_model="bge-m3", embedding_dimensions=1024,
-        )
-        with patch.dict(os.environ, {
-            "AI_EMBEDDING_PROVIDER_URL": os.environ["AI_TEST_BGE_M3_URL"],
-            "AI_EMBEDDING_PROVIDER_API_KEY": os.getenv("AI_TEST_BGE_M3_API_KEY", ""),
-        }):
-            app = create_app(settings)
+        app = self.live_app()
         registry = app.state.addons
         env = registry.env(ctx, "sales")
         retrieval = app.state.documents.retrieval
-        self.addCleanup(retrieval.collection.request, "DELETE", missing=True)
         self.assertEqual(retrieval.manage(env, "status")["missing"], len(docs))
         self.assertEqual(retrieval.manage(env, "reindex")["queued"], len(docs))
         query = {"question": "What is the deadline for a refund?"}
@@ -271,17 +257,130 @@ class KnowledgeScope(unittest.TestCase):
         def search(scope, capability="knowledge.search"):
             return asyncio.run(registry.ai.call(scope, "rag", capability, query))
 
-        with TestClient(app, base_url=settings.public_url):
-            deadline = time.monotonic() + 90
-            while time.monotonic() < deadline:
-                status = retrieval.manage(env, "status")
-                if status["indexed"] == len(docs) or status["retrying"]:
-                    break
-                time.sleep(0.5)
-            self.assertEqual(status["indexed"], len(docs), status)
+        with TestClient(app, base_url=app.state.settings.public_url):
+            self.wait_for_index(retrieval, env, len(docs))
             self.assertEqual(search(env, "knowledge.lexical"), [])
             matches = search(env)
             self.assertEqual(matches[0]["text"], docs[0][1])
             self.assertEqual(search(registry.env(ctx, "default")), [])
             app.state.documents.set_access(ctx, matches[0]["document_id"], [])
             self.assertNotIn(matches[0]["document_id"], {r["document_id"] for r in search(env)})
+
+    def live_app(self, *, chat=False):
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        settings = replace(
+            self.store.settings, addons="chat" if chat else "knowledge",
+            worker_enabled=True, vector_fallback=False, provider_output_tokens=96,
+            qdrant_url=os.environ["AI_TEST_QDRANT_URL"],
+            qdrant_api_key=os.getenv("AI_TEST_QDRANT_API_KEY", ""),
+            qdrant_collection="test_" + uuid4().hex, vector_timeout_seconds=30,
+            embedding_model="bge-m3", embedding_dimensions=1024,
+        )
+        options = {
+            "AI_EMBEDDING_PROVIDER_URL": os.environ["AI_TEST_BGE_M3_URL"],
+            "AI_EMBEDDING_PROVIDER_API_KEY": os.getenv("AI_TEST_BGE_M3_API_KEY", ""),
+        }
+        if chat:
+            options.update(
+                AI_CHAT_PROVIDER="chat.default",
+                AI_CHAT_PROVIDER_URL=os.environ["AI_TEST_CHAT_URL"],
+                AI_CHAT_PROVIDER_MODEL=os.environ["AI_TEST_CHAT_MODEL"],
+                AI_CHAT_PROVIDER_API_KEY=os.getenv("AI_TEST_CHAT_API_KEY", ""),
+            )
+        with patch.dict(os.environ, options):
+            app = create_app(settings)
+        retrieval = app.state.documents.retrieval
+        self.addCleanup(retrieval.collection.request, "DELETE", missing=True)
+        return app
+
+    def wait_for_index(self, retrieval, env, count):
+        deadline = time.monotonic() + 90
+        while True:
+            status = retrieval.manage(env, "status")
+            if status["indexed"] == count or status["retrying"] or time.monotonic() >= deadline:
+                break
+            time.sleep(0.5)
+        self.assertEqual(status["indexed"], count, status)
+
+    @unittest.skipUnless(
+        all(os.getenv(key) for key in (
+            "AI_TEST_QDRANT_URL", "AI_TEST_BGE_M3_URL", "AI_TEST_CHAT_URL", "AI_TEST_CHAT_MODEL",
+        )),
+        "requires isolated Qdrant, BGE-M3 and explicit chat endpoint and model",
+    )
+    def test_live_chat_rag_citation_replay_and_revocation(self):
+        app = self.live_app(chat=True)
+        client = self.enterContext(TestClient(app, base_url=app.state.settings.public_url))
+        client.headers["Authorization"] = "Bearer alice"
+        ctx = app.state.registry.resolve(hashlib.sha256(b"alice").hexdigest())
+        registry = app.state.addons
+        env = registry.env(ctx, "sales")
+        reply = client.post("/api/v1/knowledge", json={
+            "workspace_id": "sales", "title": "Giao hàng",
+            "markdown": "Mã nhận hàng tại kho là 73926.",
+            "source": "Synthetic fixture", "license": "CC0",
+        })
+        self.assertEqual(reply.status_code, 202, reply.text)
+        self.wait_for_index(app.state.documents.retrieval, env, 1)
+
+        url = "/api/v1/chat"
+        question = "What is the warehouse pickup code? Reply with the code and cite [1]."
+        lexical = asyncio.run(registry.ai.call(env, "rag", "knowledge.lexical", {"question": question}))
+        self.assertEqual(lexical, [])
+        body = dict(
+            workspace_id="sales", request_id=str(uuid4()), rag=True, stream=False,
+            question=question,
+        )
+        self.assertEqual(client.post(url, json=dict(body, workspace_id="other")).status_code, 403)
+        empty = client.post(url, json=dict(body, workspace_id="default"))
+        self.assertEqual(empty.status_code, 422, empty.text)
+        self.assertIn("insufficient_evidence", empty.text)
+        self.assertEqual(registry.ai.metrics.report(registry.env(ctx, "default")), [])
+
+        response = client.post(url, json=dict(body, stream=True))
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+        events = [
+            json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
+        ]
+        self.assertTrue(events, response.text)
+        self.assertEqual(events[0]["event"], "sources", events)
+        done = events[-1]
+        self.assertEqual(done["event"], "completed", events)
+        self.assertEqual(events[0]["sources"], done["sources"])
+        self.assertEqual(len(done["sources"]), 1)
+        source = done["sources"][0]
+        self.assertEqual(source["title"], "Giao hàng")
+        document = env["knowledge.document"].read(source["document_id"])
+        self.assertEqual(source["version_id"], document["current_version_id"])
+        answer = "".join(e["text"] for e in events if e["event"] == "delta")
+        self.assertRegex(answer, r"\b73926\b")
+        self.assertEqual(set(re.findall(r"\[(\d+)\]", answer)), {"1"}, answer)
+
+        body["conversation_id"] = done["conversation_id"]
+        history = "/api/v1/conversations/" + body["conversation_id"]
+        repeated = client.post(url, json=body)
+        self.assertEqual(repeated.status_code, 200, repeated.text)
+        replay = repeated.json()
+        self.assertTrue(replay["replayed"])
+        self.assertEqual(replay["turn_id"], done["turn_id"])
+        self.assertEqual(replay["answer"], answer)
+        self.assertEqual(replay["sources"], [source])
+        turn, = client.get(history).json()["turns"]
+        self.assertEqual(turn["sources"], [source])
+        self.assertEqual(turn["answer"], answer)
+        self.assertEqual(client.get(history, headers={"Authorization": "Bearer bob"}).status_code, 404)
+
+        app.state.documents.set_access(ctx, source["document_id"], [])
+        for denied in (client.get(history), client.post(url, json=body)):
+            self.assertEqual(denied.status_code, 403, denied.text)
+            self.assertIn("document_access_changed", denied.text)
+            self.assertNotIn("73926", denied.text)
+        fresh = client.post(url, json=dict(body, conversation_id=None, request_id=str(uuid4())))
+        self.assertEqual(fresh.status_code, 422, fresh.text)
+        self.assertIn("insufficient_evidence", fresh.text)
+        metric, = registry.ai.metrics.report(env)
+        self.assertEqual(metric["model"], os.environ["AI_TEST_CHAT_MODEL"])
+        self.assertEqual((metric["calls"], metric["errors"]), (1, 0))

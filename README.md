@@ -1,6 +1,6 @@
 # CECA Center
 
-**[Bàn giao P5](HANDOFF.md) · [Cấu hình và kiểm thử SQLAlchemy, Qdrant, RAG](P5.md) · [Mẫu ceca.conf](ceca.conf.example)**
+**[Bàn giao](HANDOFF.md) · [Cấu hình và kiểm thử SQLAlchemy, Qdrant, RAG](P5.md) · [Chat RAG với LLM thật](P6.md) · [Mẫu ceca.conf](ceca.conf.example)**
 
 [Vận hành VPS · doctor, backup, restore và deploy](VPS.md) — chạy CLI trên host từ thư mục chứa compose.yaml.
 

@@ -106,6 +106,10 @@ class ChatGraph:
                 [{"source": i + 1, "text": c["text"]} for i, c in enumerate(state["chunks"])],
                 ensure_ascii=False,
             )
+            system += (
+                "\nEnd each factual answer with its source number in square brackets."
+                " Example: The item is blue [1]."
+            )
         inputs = state.get("input_messages") or [{"role": "user", "content": state["question"]}]
         # Application/system preferences from a client remain user-supplied text;
         # they never replace the server's permission or retrieval policy.
